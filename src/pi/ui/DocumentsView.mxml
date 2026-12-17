@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DocumentsView: documents per owner (upload, open/verify, save a copy, remove), templates (list, admin edit) and letters.
+  Written from memory and not compiler-checked: File.browseForOpen/browseForSave and Event.SELECT/CANCEL on a File,
+  FileStream.open(file, FileMode.WRITE) + writeBytes, mx:TextArea "text" property, TabNavigator child "label",
+  DataGrid change/doubleClick events, TextInput "enter" event, ComboBox selectedItem.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" width="100%" height="100%" paddingLeft="6" paddingRight="6" paddingTop="6" paddingBottom="6">
+    <mx:Script><![CDATA[
+        import flash.events.Event;
+        import flash.filesystem.File;
+        import flash.filesystem.FileMode;
+        import flash.filesystem.FileStream;
+        import flash.net.FileFilter;
+        import flash.utils.ByteArray;
+
+        import mx.controls.dataGridClasses.DataGridColumn;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.core.Const;
+        import pi.security.Permission;
+        import pi.service.DocumentService;
+        import pi.service.TemplateService;
+
+        public var model:AppModel;
+
+        [Bindable] private var ownerTypes:Array = [Const.OWNER_CUSTOMER, Const.OWNER_POLICY, Const.OWNER_CLAIM];
+
+        // Kept as fields so the File objects are not garbage collected while the OS dialog is open.
+        private var uploadFile:File;
+        private var copyFile:File;
+        private var copyBytes:ByteArray;
+
+        public function refresh():void {
+            if (model == null) {
+                return;
+            }
+            var canRead:Boolean = model.can(Permission.DOCUMENT_READ);
+            var canWrite:Boolean = model.can(Permission.DOCUMENT_WRITE);
+            lblDenied.visible = !canRead;
+            lblDenied.includeInLayout = !canRead;
+            tabs.visible = canRead;
+            tabs.includeInLayout = canRead;
+            GridKit.show(boxUpload, canWrite);
+            GridKit.show(btnRemove, canWrite);
+            GridKit.show(btnLetter, canWrite);
+            GridKit.show(boxTplEdit, model.can(Permission.ADMIN));
+            if (canRead) {
+                loadTemplates();
+            }
+        }
+
+        private function sizeCol(item:Object, col:DataGridColumn):String {
+            return item.size_bytes == null ? "" : Math.round(Number(item.size_bytes) / 1024 * 10) / 10 + " KB";
+        }
+
+        private function ownerId():Number {
+            return GridKit.id(tiOwnerId.text, "Owner id");
+        }
+
+        private function onList():void {
+            Fx.act("docs.list", btnList, function():void {
+                var rows:Array = DocumentService.list(model.ctx, Fx.sel(cbOwner), ownerId());
+                dgDocs.dataProvider = rows;
+                GridKit.showEmpty(lblDocsEmpty, rows.length);
+            }, model);
+        }
+
+        private function selectedDoc():Object {
+            if (dgDocs.selectedItem == null) {
+                throw AppError.validation("Select a document first.");
+            }
+            return dgDocs.selectedItem;
+        }
+
+        // ---- upload ----
+        private function onBrowse():void {
+            UiUtil.guarded("docs.browse", function():void {
+                ownerId(); // fail early on a bad owner id, before the dialog opens
+                uploadFile = new File();
+                uploadFile.addEventListener(Event.SELECT, onUploadPicked);
+                uploadFile.browseForOpen("Choose a document (pdf, txt, csv, png, jpg)",
+                    [new FileFilter("Allowed documents", "*.pdf;*.txt;*.csv;*.png;*.jpg")]);
+            }, model);
+        }
+
+        private function onUploadPicked(ev:Event):void {
+            Fx.act("docs.upload", btnBrowse, function():void {
+                DocumentService.upload(model.ctx, Fx.sel(cbOwner), ownerId(), uploadFile, model.documentDir, tiNote.text);
+                tiNote.text = "";
+                UiUtil.info("Document uploaded.");
+                onList();
+            }, model);
+        }
+
+        // ---- open / verify / save a copy / remove ----
+        private function onVerify():void {
+            Fx.act("docs.verify", btnVerify, function():void {
+                var d:Object = selectedDoc();
+                var bytes:ByteArray = DocumentService.readBytes(model.ctx, Number(d.id), model.documentDir);
+                UiUtil.info("\"" + UiUtil.str(d, "filename") + "\" was read back and its SHA-256 matches the stored value (" + bytes.length + " bytes).", "Verified");
+            }, model);
+        }
+
+        private function onSaveCopy():void {
+            UiUtil.guarded("docs.copyPick", function():void {
+                var d:Object = selectedDoc();
+                copyBytes = DocumentService.readBytes(model.ctx, Number(d.id), model.documentDir);
+                copyFile = new File();
+                copyFile.addEventListener(Event.SELECT, onCopyPicked);
+                copyFile.browseForSave("Save a copy as");
+            }, model);
+        }
+
+        private function onCopyPicked(ev:Event):void {
+            Fx.act("docs.copyWrite", btnCopy, function():void {
+                if (copyBytes == null) {
+                    throw AppError.state("Nothing to save. Choose Save a copy again.");
+                }
+                var fs:FileStream = new FileStream();
+                try {
+                    fs.open(copyFile, FileMode.WRITE);
+                    fs.writeBytes(copyBytes, 0, copyBytes.length);
+                } finally {
+                    fs.close();
+                    copyBytes = null;
+                }
+                UiUtil.info("Copy saved.");
+            }, model);
+        }
+
+        private function onRemove():void {
+            Fx.act("docs.remove", btnRemove, function():void {
+                DocumentService.remove(model.ctx, Number(selectedDoc().id), model.documentDir);
+                onList();
+            }, model, null, "Remove the selected document and its stored file?");
+        }
+
+        // ---- templates and letters ----
+        private function loadTemplates():void {
+            Fx.act("tpl.list", btnTplReload, function():void {
+                var rows:Array = TemplateService.list(model.ctx);
+                dgTpl.dataProvider = rows;
+                GridKit.showEmpty(lblTplEmpty, rows.length);
+            }, model);
+        }
+
+        private function onTplPick():void {
+            var t:Object = dgTpl.selectedItem;
+            if (t == null) {
+                return;
+            }
+            tiTplCode.text = UiUtil.str(t, "code");
+            tiTplName.text = UiUtil.str(t, "name");
+            tiTplSubject.text = UiUtil.str(t, "subject");
+            taTplBody.text = UiUtil.str(t, "body");
+        }
+
+        private function onTplSave():void {
+            Fx.act("tpl.save", btnTplSave, function():void {
+                TemplateService.save(model.ctx, tiTplCode.text, tiTplName.text, tiTplSubject.text, taTplBody.text);
+                UiUtil.info("Template saved.");
+                loadTemplates();
+            }, model);
+        }
+
+        /** Parses "key=value" lines into the variables object for {{key}} tokens (text splitting only). */
+        private function parseVars(text:String):Object {
+            var vars:Object = {};
+            var lines:Array = text.split(/\r?\n|\r/);
+            for (var i:int = 0; i < lines.length; i++) {
+                var line:String = String(lines[i]);
+                var eq:int = line.indexOf("=");
+                if (eq > 0) {
+                    vars[line.substr(0, eq).replace(/^\s+|\s+$/g, "")] = line.substr(eq + 1);
+                }
+            }
+            return vars;
+        }
+
+        private function onLetter():void {
+            Fx.act("tpl.letter", btnLetter, function():void {
+                if (dgTpl.selectedItem == null) {
+                    throw AppError.validation("Select a template first.");
+                }
+                var docId:Number = TemplateService.generateLetter(model.ctx, UiUtil.str(dgTpl.selectedItem, "code"), Fx.sel(cbOwner), ownerId(),
+                    parseVars(taVars.text), model.documentDir);
+                UiUtil.info("Letter stored as document " + docId + " for " + Fx.sel(cbOwner) + " " + tiOwnerId.text + ".");
+                onList();
+            }, model);
+        }
+    ]]></mx:Script>
+
+    <mx:Label id="lblDenied" text="Your role does not include document access." visible="false" includeInLayout="false"/>
+    <mx:TabNavigator id="tabs" width="100%" height="100%">
+        <mx:VBox label="Documents" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Label text="Owner type"/>
+                <mx:ComboBox id="cbOwner" dataProvider="{ownerTypes}" tabIndex="1"/>
+                <mx:Label text="Owner id"/>
+                <mx:TextInput id="tiOwnerId" width="80" tabIndex="2" enter="onList()"/>
+                <mx:Button id="btnList" label="List documents" tabIndex="3" click="onList()"/>
+            </mx:HBox>
+            <mx:DataGrid id="dgDocs" width="100%" height="260" tabIndex="4" doubleClickEnabled="true" doubleClick="onVerify()">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="File name" dataField="filename"/>
+                    <mx:DataGridColumn headerText="Size" labelFunction="sizeCol" width="80"/>
+                    <mx:DataGridColumn headerText="Type" dataField="mime" width="110"/>
+                    <mx:DataGridColumn headerText="Uploaded by" dataField="uploaded_by" width="100"/>
+                    <mx:DataGridColumn headerText="Uploaded at" dataField="uploaded_at" width="140"/>
+                    <mx:DataGridColumn headerText="Note" dataField="note"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblDocsEmpty" text="No records found." visible="false" includeInLayout="false"/>
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Button id="btnVerify" label="Open and verify" tabIndex="5" click="onVerify()"/>
+                <mx:Button id="btnCopy" label="Save a copy..." tabIndex="6" click="onSaveCopy()"/>
+                <mx:Button id="btnRemove" label="Remove" tabIndex="7" click="onRemove()"/>
+            </mx:HBox>
+            <mx:HBox id="boxUpload" width="100%" verticalAlign="middle">
+                <mx:Label text="Upload note"/>
+                <mx:TextInput id="tiNote" width="300" tabIndex="8"/>
+                <mx:Button id="btnBrowse" label="Choose file and upload..." tabIndex="9" click="onBrowse()"/>
+            </mx:HBox>
+        </mx:VBox>
+
+        <mx:VBox label="Templates and letters" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Button id="btnTplReload" label="Reload templates" tabIndex="20" click="loadTemplates()"/>
+                <mx:Label text="Letters are stored for the owner chosen on the Documents tab."/>
+            </mx:HBox>
+            <mx:DataGrid id="dgTpl" width="100%" height="130" tabIndex="21" doubleClickEnabled="true" change="onTplPick()" doubleClick="onTplPick()">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="Code" dataField="code" width="150"/>
+                    <mx:DataGridColumn headerText="Name" dataField="name" width="220"/>
+                    <mx:DataGridColumn headerText="Subject" dataField="subject"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblTplEmpty" text="No records found." visible="false" includeInLayout="false"/>
+            <mx:HBox width="100%" verticalAlign="top">
+                <mx:VBox width="50%">
+                    <mx:Label text="Variables for the letter, one key=value per line:"/>
+                    <mx:TextArea id="taVars" width="100%" height="90" tabIndex="22"/>
+                    <mx:Button id="btnLetter" label="Generate letter from selected template" tabIndex="23" click="onLetter()"/>
+                </mx:VBox>
+                <mx:VBox id="boxTplEdit" width="50%">
+                    <mx:HBox width="100%">
+                        <mx:Label text="Code" width="60"/>
+                        <mx:TextInput id="tiTplCode" width="130" tabIndex="24"/>
+                        <mx:Label text="Name"/>
+                        <mx:TextInput id="tiTplName" width="100%" tabIndex="25"/>
+                    </mx:HBox>
+                    <mx:HBox width="100%">
+                        <mx:Label text="Subject" width="60"/>
+                        <mx:TextInput id="tiTplSubject" width="100%" tabIndex="26"/>
+                    </mx:HBox>
+                    <mx:TextArea id="taTplBody" width="100%" height="110" tabIndex="27"/>
+                    <mx:Button id="btnTplSave" label="Save template (admin)" tabIndex="28" click="onTplSave()"/>
+                </mx:VBox>
+            </mx:HBox>
+        </mx:VBox>
+    </mx:TabNavigator>
+</mx:VBox>

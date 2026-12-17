@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Not compiled or run. Constructs written from memory that may differ by SDK version: DataGrid doubleClickEnabled/doubleClick,
+  DataGrid labelFunction signature (item, column), TabNavigator child labels, ComboBox selectedItem on a String Array,
+  FlexEvent "enter" on TextInput, FieldDialog (pi.ui) built with PopUpManager, [Bindable] on private vars.
+  Columns read from CustomerService.policiesOf rows (policy_no, status, effective_date, expiration_date, premium_cents) and
+  history rows (ts, username, action, outcome, detail) are assumed from sql/schema.sql table columns.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" paddingLeft="8" paddingRight="8" paddingTop="8" paddingBottom="8" verticalGap="6">
+    <mx:Script><![CDATA[
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.core.Const;
+        import pi.core.Money;
+        import pi.security.Permission;
+        import pi.service.CustomerService;
+        import pi.service.PropertyService;
+        import pi.ui.FieldDialog;
+        import pi.ui.Fx;
+
+        public var model:AppModel;
+
+        [Bindable] private var typeOpts:Array = Fx.withAny([Const.CUST_INDIVIDUAL, Const.CUST_BUSINESS]);
+        [Bindable] private var statusOpts:Array = Fx.withAny([Const.CUST_ACTIVE, Const.CUST_INACTIVE]);
+        [Bindable] private var customers:Array = [];
+        [Bindable] private var props:Array = [];
+        [Bindable] private var policies:Array = [];
+        [Bindable] private var history:Array = [];
+        [Bindable] private var summary:String = "Select a customer to see details.";
+        private var current:Object = null;
+
+        public function refresh():void {
+            doSearch();
+        }
+
+        private function canWrite():Boolean {
+            return model != null && model.can(Permission.CUSTOMER_WRITE);
+        }
+
+        private function updateButtons():void {
+            btnNew.enabled = canWrite();
+            btnEdit.enabled = canWrite() && current != null;
+            btnStatus.enabled = canWrite() && current != null;
+            btnStatus.label = (current != null && String(current.status) == Const.CUST_ACTIVE) ? "Deactivate" : "Activate";
+            btnNewProp.enabled = canWrite() && current != null;
+            btnEditProp.enabled = canWrite() && current != null && propGrid.selectedItem != null;
+        }
+
+        private function doSearch():void {
+            Fx.act("customers.search", btnSearch, function():void {
+                customers = CustomerService.search(model.ctx, txtSearch.text, Fx.sel(cbType), Fx.sel(cbStatus));
+                Fx.showEmpty(lblEmpty, customers.length);
+                if (current != null) {
+                    var idx:int = Fx.indexOfId(customers, Number(current.id));
+                    grid.selectedIndex = idx;
+                    if (idx < 0) {
+                        clearDetail();
+                    }
+                }
+            }, model, updateButtons);
+        }
+
+        private function clearDetail():void {
+            current = null;
+            props = [];
+            policies = [];
+            history = [];
+            summary = "Select a customer to see details.";
+        }
+
+        private function loadDetail():void {
+            var sel:Object = grid.selectedItem;
+            if (sel == null) {
+                clearDetail();
+                updateButtons();
+                return;
+            }
+            var id:Number = Number(sel.id);
+            Fx.act("customers.detail", null, function():void {
+                var c:Object = CustomerService.get(model.ctx, id);
+                props = PropertyService.listForCustomer(model.ctx, id);
+                policies = CustomerService.policiesOf(model.ctx, id);
+                history = CustomerService.history(model.ctx, id);
+                current = c;
+                summary = c.ref + "  " + Fx.custName(c) + "  [" + c.cust_type + ", " + c.status + "]  " + UiUtil.str(c, "email") + "  "
+                    + UiUtil.str(c, "phone") + "  " + c.address1 + ", " + c.city + ", " + c.state + " " + c.zip;
+            }, model, updateButtons);
+        }
+
+        // ---- customer create / edit ----
+
+        private function customerFields(c:Object):Array {
+            var has:Boolean = (c != null);
+            return [
+                Fx.field("custType", "Type", "combo", has ? c.cust_type : Const.CUST_INDIVIDUAL, [Const.CUST_INDIVIDUAL, Const.CUST_BUSINESS]),
+                Fx.field("firstName", "First name", "text", has ? UiUtil.str(c, "first_name") : ""),
+                Fx.field("lastName", "Last name", "text", has ? UiUtil.str(c, "last_name") : ""),
+                Fx.field("orgName", "Organization", "text", has ? UiUtil.str(c, "org_name") : ""),
+                Fx.field("email", "Email", "text", has ? UiUtil.str(c, "email") : ""),
+                Fx.field("phone", "Phone", "text", has ? UiUtil.str(c, "phone") : ""),
+                Fx.field("dob", "Date of birth", "date", has ? UiUtil.str(c, "dob") : ""),
+                Fx.field("address1", "Address", "text", has ? UiUtil.str(c, "address1") : ""),
+                Fx.field("city", "City", "text", has ? UiUtil.str(c, "city") : ""),
+                Fx.field("state", "State (2 letters)", "text", has ? UiUtil.str(c, "state") : ""),
+                Fx.field("zip", "ZIP", "text", has ? UiUtil.str(c, "zip") : "")
+            ];
+        }
+
+        private function customerValues(v:Object):Object {
+            return {custType: v.custType, firstName: v.firstName, lastName: v.lastName, orgName: v.orgName, email: v.email,
+                phone: v.phone, dob: v.dob, address1: v.address1, city: v.city, state: v.state, zip: v.zip};
+        }
+
+        private function afterCustomerSaved(id:Number):void {
+            current = {id: id};
+            doSearch();
+            loadDetailById(id);
+        }
+
+        private function loadDetailById(id:Number):void {
+            var idx:int = Fx.indexOfId(customers, id);
+            grid.selectedIndex = idx;
+            if (idx >= 0) {
+                loadDetail();
+            }
+        }
+
+        private function newCustomer():void {
+            var dlg:FieldDialog = Fx.ask("New customer", customerFields(null), function(v:Object):* {
+                var f:Object = customerValues(v);
+                try {
+                    afterCustomerSaved(CustomerService.create(model.ctx, f));
+                } catch (e:AppError) {
+                    if (e.code != AppError.CONFLICT) {
+                        throw e;
+                    }
+                    askDuplicate(e.message, f, dlg);
+                    return false;
+                }
+                return true;
+            }, model, "customers.create");
+        }
+
+        /** CONFLICT from create means a possible duplicate: ask, then retry once with allowDuplicate = true. */
+        private function askDuplicate(message:String, f:Object, dlg:FieldDialog):void {
+            UiUtil.confirm(message + "\n\nCreate this customer anyway?", function():void {
+                Fx.act("customers.createDuplicate", null, function():void {
+                    f.allowDuplicate = true;
+                    var id:Number = CustomerService.create(model.ctx, f);
+                    dlg.closeMe();
+                    afterCustomerSaved(id);
+                }, model);
+            });
+        }
+
+        private function editCustomer():void {
+            if (current == null) {
+                return;
+            }
+            var id:Number = Number(current.id);
+            Fx.ask("Edit customer " + current.ref, customerFields(current), function(v:Object):* {
+                CustomerService.update(model.ctx, id, customerValues(v));
+                afterCustomerSaved(id);
+                return true;
+            }, model, "customers.update");
+        }
+
+        private function toggleStatus():void {
+            var id:Number = Number(current.id);
+            var next:String = (String(current.status) == Const.CUST_ACTIVE) ? Const.CUST_INACTIVE : Const.CUST_ACTIVE;
+            Fx.act("customers.status", btnStatus, function():void {
+                CustomerService.setStatus(model.ctx, id, next);
+                afterCustomerSaved(id);
+            }, model, updateButtons, "Set this customer to " + next + "?");
+        }
+
+        // ---- properties ----
+
+        private function propertyFields(p:Object):Array {
+            var has:Boolean = (p != null);
+            return [
+                Fx.field("address1", "Address", "text", has ? UiUtil.str(p, "address1") : (current == null ? "" : UiUtil.str(current, "address1"))),
+                Fx.field("city", "City", "text", has ? UiUtil.str(p, "city") : (current == null ? "" : UiUtil.str(current, "city"))),
+                Fx.field("state", "State (2 letters)", "text", has ? UiUtil.str(p, "state") : (current == null ? "" : UiUtil.str(current, "state"))),
+                Fx.field("zip", "ZIP", "text", has ? UiUtil.str(p, "zip") : (current == null ? "" : UiUtil.str(current, "zip"))),
+                Fx.field("construction", "Construction", "combo", has ? p.construction : "Frame", Const.CONSTRUCTION),
+                Fx.field("roofType", "Roof type", "combo", has ? p.roof_type : "Asphalt", Const.ROOF_TYPES),
+                Fx.field("yearBuilt", "Year built", "text", has ? UiUtil.str(p, "year_built") : ""),
+                Fx.field("sqFt", "Square feet", "text", has ? UiUtil.str(p, "sq_ft") : ""),
+                Fx.field("stories", "Stories", "text", has ? UiUtil.str(p, "stories") : "1"),
+                Fx.field("floodZone", "Flood zone", "combo", has ? p.flood_zone : "X", Const.FLOOD_ZONES),
+                Fx.field("protectionClass", "Protection class (1-10)", "text", has ? UiUtil.str(p, "protection_class") : "5"),
+                Fx.field("replacement", "Replacement cost", "money", has ? Money.fmt(Number(p.replacement_cents)) : "")
+            ];
+        }
+
+        private function propertyValues(v:Object):Object {
+            return {address1: v.address1, city: v.city, state: v.state, zip: v.zip, construction: v.construction, roofType: v.roofType,
+                yearBuilt: Fx.num(v.yearBuilt), sqFt: Fx.num(v.sqFt), stories: Fx.num(v.stories), floodZone: v.floodZone,
+                protectionClass: Fx.num(v.protectionClass), replacementCents: UiUtil.parseMoney(v.replacement, "Replacement cost")};
+        }
+
+        private function newProperty():void {
+            var cid:Number = Number(current.id);
+            Fx.ask("New property", propertyFields(null), function(v:Object):* {
+                PropertyService.create(model.ctx, cid, propertyValues(v));
+                loadDetailById(cid);
+                return true;
+            }, model, "properties.create");
+        }
+
+        private function editProperty():void {
+            var p:Object = propGrid.selectedItem;
+            if (p == null || current == null) {
+                return;
+            }
+            var pid:Number = Number(p.id);
+            var cid:Number = Number(current.id);
+            Fx.ask("Edit property", propertyFields(p), function(v:Object):* {
+                PropertyService.update(model.ctx, pid, propertyValues(v));
+                loadDetailById(cid);
+                return true;
+            }, model, "properties.update");
+        }
+    ]]></mx:Script>
+
+    <mx:HBox width="100%" verticalAlign="bottom">
+        <mx:FormItem label="Search" direction="vertical">
+            <mx:TextInput id="txtSearch" width="220" tabIndex="1" maxChars="80" enter="doSearch()"/>
+        </mx:FormItem>
+        <mx:FormItem label="Type" direction="vertical">
+            <mx:ComboBox id="cbType" dataProvider="{typeOpts}" tabIndex="2"/>
+        </mx:FormItem>
+        <mx:FormItem label="Status" direction="vertical">
+            <mx:ComboBox id="cbStatus" dataProvider="{statusOpts}" tabIndex="3"/>
+        </mx:FormItem>
+        <mx:Button id="btnSearch" label="Search" tabIndex="4" click="doSearch()"/>
+        <mx:Spacer width="100%"/>
+        <mx:Button id="btnNew" label="New customer" tabIndex="5" click="newCustomer()"/>
+    </mx:HBox>
+
+    <mx:DataGrid id="grid" dataProvider="{customers}" width="100%" height="190" tabIndex="6" doubleClickEnabled="true"
+        change="loadDetail()" doubleClick="loadDetail()">
+        <mx:columns>
+            <mx:DataGridColumn dataField="ref" headerText="Ref" width="90"/>
+            <mx:DataGridColumn headerText="Name" labelFunction="Fx.custCol"/>
+            <mx:DataGridColumn dataField="cust_type" headerText="Type" width="80"/>
+            <mx:DataGridColumn dataField="email" headerText="Email" width="170"/>
+            <mx:DataGridColumn dataField="city" headerText="City" width="110"/>
+            <mx:DataGridColumn dataField="state" headerText="St" width="40"/>
+            <mx:DataGridColumn dataField="status" headerText="Status" width="70"/>
+        </mx:columns>
+    </mx:DataGrid>
+    <mx:Label id="lblEmpty" text="No records found." visible="false" includeInLayout="false"/>
+
+    <mx:Text id="lblSummary" text="{summary}" width="100%" fontWeight="bold"/>
+    <mx:HBox width="100%">
+        <mx:Button id="btnEdit" label="Edit customer" tabIndex="7" enabled="false" click="editCustomer()"/>
+        <mx:Button id="btnStatus" label="Deactivate" tabIndex="8" enabled="false" click="toggleStatus()"/>
+        <mx:Button id="btnNewProp" label="New property" tabIndex="9" enabled="false" click="newProperty()"/>
+        <mx:Button id="btnEditProp" label="Edit property" tabIndex="10" enabled="false" click="editProperty()"/>
+    </mx:HBox>
+
+    <mx:TabNavigator width="100%" height="100%" tabIndex="11" creationPolicy="all">
+        <mx:VBox label="Properties" width="100%" height="100%">
+            <mx:DataGrid id="propGrid" dataProvider="{props}" width="100%" height="100%" change="updateButtons()">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="address1" headerText="Address"/>
+                    <mx:DataGridColumn dataField="city" headerText="City" width="90"/>
+                    <mx:DataGridColumn dataField="construction" headerText="Construction" width="90"/>
+                    <mx:DataGridColumn dataField="roof_type" headerText="Roof" width="60"/>
+                    <mx:DataGridColumn dataField="year_built" headerText="Year" width="50"/>
+                    <mx:DataGridColumn dataField="flood_zone" headerText="Flood" width="45"/>
+                    <mx:DataGridColumn dataField="replacement_cents" headerText="Replacement" width="110" textAlign="right" labelFunction="Fx.moneyCol"/>
+                    <mx:DataGridColumn dataField="risk_score" headerText="Risk" width="45"/>
+                    <mx:DataGridColumn dataField="risk_tier" headerText="Tier" width="60"/>
+                </mx:columns>
+            </mx:DataGrid>
+        </mx:VBox>
+        <mx:VBox label="Policies" width="100%" height="100%">
+            <mx:DataGrid id="polGrid" dataProvider="{policies}" width="100%" height="100%">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="policy_no" headerText="Policy" width="110"/>
+                    <mx:DataGridColumn dataField="status" headerText="Status" width="80"/>
+                    <mx:DataGridColumn dataField="effective_date" headerText="Effective" width="90"/>
+                    <mx:DataGridColumn dataField="expiration_date" headerText="Expires" width="90"/>
+                    <mx:DataGridColumn dataField="premium_cents" headerText="Premium" textAlign="right" labelFunction="Fx.moneyCol"/>
+                </mx:columns>
+            </mx:DataGrid>
+        </mx:VBox>
+        <mx:VBox label="History" width="100%" height="100%">
+            <mx:DataGrid id="histGrid" dataProvider="{history}" width="100%" height="100%">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="ts" headerText="When" width="140"/>
+                    <mx:DataGridColumn dataField="username" headerText="User" width="90"/>
+                    <mx:DataGridColumn dataField="action" headerText="Action" width="120"/>
+                    <mx:DataGridColumn dataField="outcome" headerText="Outcome" width="70"/>
+                    <mx:DataGridColumn dataField="detail" headerText="Detail"/>
+                </mx:columns>
+            </mx:DataGrid>
+        </mx:VBox>
+    </mx:TabNavigator>
+</mx:VBox>
+
+

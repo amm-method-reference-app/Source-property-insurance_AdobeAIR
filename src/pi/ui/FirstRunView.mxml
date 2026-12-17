@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Constructs written from memory that may differ by SDK version: [Event] metadata for a custom event used as an MXML attribute,
+  TextInput displayAsPassword, FlexEvent.ENTER.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" horizontalAlign="center" verticalAlign="middle" verticalGap="10">
+    <mx:Metadata>
+        [Event(name="created", type="flash.events.Event")]
+    </mx:Metadata>
+    <mx:Script><![CDATA[
+        import flash.events.Event;
+
+        import pi.app.AppModel;
+        import pi.core.AppError;
+        import pi.security.AuthService;
+        import pi.service.RatingService;
+        import pi.service.TemplateService;
+        import pi.ui.Fx;
+
+        public var model:AppModel;
+
+        private function doCreate():void {
+            Fx.act("firstrun.create", btnCreate, function():void {
+                if (txtPassword.text != txtConfirm.text) {
+                    throw AppError.validation("The two passwords do not match.");
+                }
+                // Seeding goes first because it is idempotent: if it fails the admin is not created, so setup can simply be retried.
+                RatingService.seedDefaults(model.db);
+                TemplateService.seedDefaults(model.db);
+                AuthService.createFirstAdmin(model.db, txtUser.text, txtDisplay.text, txtPassword.text);
+                model.signIn(txtUser.text, txtPassword.text);
+                txtPassword.text = "";
+                txtConfirm.text = "";
+                dispatchEvent(new Event("created"));
+            }, model);
+        }
+    ]]></mx:Script>
+
+    <mx:Label text="First-time setup" fontSize="18" fontWeight="bold"/>
+    <mx:Text width="460" textAlign="center" text="No users exist yet. Create the first administrator. The password needs letters and digits and must not contain the user name."/>
+    <mx:Form>
+        <mx:FormItem label="User name" required="true">
+            <mx:TextInput id="txtUser" width="220" tabIndex="1" maxChars="32"/>
+        </mx:FormItem>
+        <mx:FormItem label="Display name" required="true">
+            <mx:TextInput id="txtDisplay" width="220" tabIndex="2" maxChars="80"/>
+        </mx:FormItem>
+        <mx:FormItem label="Password" required="true">
+            <mx:TextInput id="txtPassword" width="220" tabIndex="3" displayAsPassword="true" maxChars="128"/>
+        </mx:FormItem>
+        <mx:FormItem label="Confirm password" required="true">
+            <mx:TextInput id="txtConfirm" width="220" tabIndex="4" displayAsPassword="true" maxChars="128" enter="doCreate()"/>
+        </mx:FormItem>
+    </mx:Form>
+    <mx:Button id="btnCreate" label="Create administrator" tabIndex="5" click="doCreate()"/>
+</mx:VBox>

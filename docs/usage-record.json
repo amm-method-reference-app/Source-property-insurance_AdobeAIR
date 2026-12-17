@@ -1,0 +1,14 @@
+{
+  "note": "Hand-copied record of the only usage telemetry this session could read. Not an estimate.",
+  "source": "get_usage tool, context section, read during the build (session 'self')",
+  "recordedOn": "2026-12-16",
+  "contextTokensInWindowAtReading": null,
+  "contextWindow": null,
+  "percentOfWindow": null,
+  "caveat": "No reading of total tokens consumed was available. Context-window size, if recorded, would describe only the CURRENT window, not totals, and says nothing about the six subagents.",
+  "planLimits": "not applicable (organisation's own inference provider)",
+  "totalInputTokens": null,
+  "totalOutputTokens": null,
+  "perAgentTokens": null,
+  "wallClockPerPhase": null
+}

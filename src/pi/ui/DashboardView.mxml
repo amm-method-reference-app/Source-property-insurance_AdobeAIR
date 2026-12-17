@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Constructs written from memory that may differ by SDK version: DataGrid sortableColumns/selectable, Text/Label properties.
+  The contract does not name the keys of AdminService.dashboard(), so every key is listed generically (nested objects and
+  arrays are flattened to "parent.child" rows) instead of reading fixed field names.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" paddingLeft="10" paddingRight="10" paddingTop="10" paddingBottom="10" verticalGap="8">
+    <mx:Script><![CDATA[
+        import pi.app.AppModel;
+        import pi.service.AdminService;
+        import pi.ui.Fx;
+
+        public var model:AppModel;
+
+        [Bindable] private var rows:Array = [];
+
+        public function refresh():void {
+            Fx.act("dashboard.refresh", btnRefresh, function():void {
+                var out:Array = [];
+                flatten("", AdminService.dashboard(model.ctx), out);
+                rows = out;
+                Fx.showEmpty(lblEmpty, out.length);
+            }, model);
+        }
+
+        private function prettyKey(key:String):String {
+            var spaced:String = key.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+            return spaced.charAt(0).toUpperCase() + spaced.substr(1);
+        }
+
+        /** Adds one {name, value} row per leaf value; objects and arrays are walked so nothing the service returns is hidden. */
+        private function flatten(prefix:String, value:Object, out:Array):void {
+            if (value == null) {
+                if (prefix.length > 0) {
+                    out.push({name: prefix, value: "-"});
+                }
+                return;
+            }
+            if (value is Array) {
+                var list:Array = value as Array;
+                for (var i:int = 0; i < list.length; i++) {
+                    flatten(prefix + " " + (i + 1), list[i], out);
+                }
+                return;
+            }
+            if (typeof(value) == "object") {
+                for (var k:String in value) {
+                    flatten(prefix.length == 0 ? prettyKey(k) : prefix + " / " + prettyKey(k), value[k], out);
+                }
+                return;
+            }
+            out.push({name: prefix, value: String(value)});
+        }
+    ]]></mx:Script>
+
+    <mx:HBox width="100%" verticalAlign="middle">
+        <mx:Label text="Dashboard" fontSize="16" fontWeight="bold" width="100%"/>
+        <mx:Button id="btnRefresh" label="Refresh" tabIndex="1" click="refresh()"/>
+    </mx:HBox>
+    <mx:DataGrid id="grid" dataProvider="{rows}" width="100%" height="100%" sortableColumns="false" tabIndex="2">
+        <mx:columns>
+            <mx:DataGridColumn dataField="name" headerText="Item" width="360"/>
+            <mx:DataGridColumn dataField="value" headerText="Value"/>
+        </mx:columns>
+    </mx:DataGrid>
+    <mx:Label id="lblEmpty" text="No records found." visible="false" includeInLayout="false"/>
+</mx:VBox>
+

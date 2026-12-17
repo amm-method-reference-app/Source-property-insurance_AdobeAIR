@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Not compiled or run. Constructs written from memory that may differ by SDK version: TabNavigator creationPolicy, DataGrid
+  change event, DateField formatString="YYYY-MM-DD", FieldDialog (pi.ui) pop-ups, ComboBox on a String Array.
+  Assumed row keys (the contract names tables, not the exact result keys): referrals() = referral columns plus policy_no and
+  customer_name; moratoria() = moratorium columns; factors() = factor_type, factor_key, permille (rating_factor columns).
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" paddingLeft="8" paddingRight="8" paddingTop="8" paddingBottom="8" verticalGap="6">
+    <mx:Script><![CDATA[
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.Const;
+        import pi.core.DateUtil;
+        import pi.security.Permission;
+        import pi.service.RatingService;
+        import pi.service.UnderwritingService;
+        import pi.ui.Fx;
+
+        public var model:AppModel;
+
+        [Bindable] private var refStatusOpts:Array = Fx.withAny([Const.REF_PENDING, Const.REF_APPROVED, Const.REF_DECLINED]);
+        [Bindable] private var referrals:Array = [];
+        [Bindable] private var moratoria:Array = [];
+        [Bindable] private var factors:Array = [];
+
+        public function refresh():void {
+            loadReferrals();
+            loadMoratoria();
+            loadFactors();
+        }
+
+        private function has(permission:String):Boolean {
+            return model != null && model.can(permission);
+        }
+
+        private function updateButtons():void {
+            var pending:Boolean = refGrid.selectedItem != null && String(refGrid.selectedItem.status) == Const.REF_PENDING;
+            btnApprove.enabled = has(Permission.REFERRAL_DECIDE) && pending;
+            btnDecline.enabled = has(Permission.REFERRAL_DECIDE) && pending;
+            btnAddMor.enabled = has(Permission.RATING_ADMIN);
+            btnToggleMor.enabled = has(Permission.RATING_ADMIN) && morGrid.selectedItem != null;
+            btnEditFactor.enabled = has(Permission.RATING_ADMIN) && facGrid.selectedItem != null;
+        }
+
+        // ---- referrals ----
+
+        private function loadReferrals():void {
+            Fx.act("uw.referrals", btnRefSearch, function():void {
+                referrals = UnderwritingService.referrals(model.ctx, Fx.sel(cbRefStatus));
+                Fx.showEmpty(lblRefEmpty, referrals.length);
+            }, model, updateButtons);
+        }
+
+        private function decide(approve:Boolean):void {
+            var r:Object = refGrid.selectedItem;
+            if (r == null) {
+                return;
+            }
+            var id:Number = Number(r.id);
+            var title:String = approve ? "Approve referral for " + UiUtil.str(r, "policy_no") : "Decline referral for " + UiUtil.str(r, "policy_no");
+            Fx.ask(title, [Fx.field("note", approve ? "Note (optional)" : "Reason (required)", "area")], function(v:Object):* {
+                UnderwritingService.decide(model.ctx, id, approve, v.note);
+                loadReferrals();
+                return true;
+            }, model, approve ? "uw.approve" : "uw.decline");
+        }
+
+        // ---- moratoria ----
+
+        private function loadMoratoria():void {
+            Fx.act("uw.moratoria", btnMorRefresh, function():void {
+                moratoria = UnderwritingService.moratoria(model.ctx);
+                Fx.showEmpty(lblMorEmpty, moratoria.length);
+            }, model, updateButtons);
+        }
+
+        private function addMoratorium():void {
+            Fx.ask("New moratorium", [
+                Fx.field("state", "State (2 letters)"),
+                Fx.field("zip", "ZIP prefix (optional)"),
+                Fx.field("peril", "Peril", "combo", "Wind", Const.LOSS_TYPES),
+                Fx.field("start", "Start date", "date", DateUtil.today()),
+                Fx.field("end", "End date", "date", DateUtil.addDays(DateUtil.today(), 30)),
+                Fx.field("note", "Note", "area")
+            ], function(v:Object):* {
+                UnderwritingService.addMoratorium(model.ctx, v.state, v.zip, v.peril, v.start, v.end, v.note);
+                loadMoratoria();
+                return true;
+            }, model, "uw.addMoratorium");
+        }
+
+        private function toggleMoratorium():void {
+            var m:Object = morGrid.selectedItem;
+            if (m == null) {
+                return;
+            }
+            var id:Number = Number(m.id);
+            var makeActive:Boolean = int(m.active) != 1;
+            Fx.act("uw.toggleMoratorium", btnToggleMor, function():void {
+                UnderwritingService.setMoratoriumActive(model.ctx, id, makeActive);
+                loadMoratoria();
+            }, model, updateButtons, (makeActive ? "Activate" : "Deactivate") + " this moratorium?");
+        }
+
+        // ---- rating factors ----
+
+        private function loadFactors():void {
+            Fx.act("uw.factors", btnFacRefresh, function():void {
+                factors = RatingService.factors(model.ctx);
+                Fx.showEmpty(lblFacEmpty, factors.length);
+            }, model, updateButtons);
+        }
+
+        private function editFactor():void {
+            var f:Object = facGrid.selectedItem;
+            if (f == null) {
+                return;
+            }
+            var type:String = String(f.factor_type);
+            var key:String = String(f.factor_key);
+            Fx.ask("Rating factor " + type + " / " + key, [Fx.field("permille", "Permille (1 to 5000; 1000 = 1.000)", "text", String(f.permille))],
+                function(v:Object):* {
+                    RatingService.setFactor(model.ctx, type, key, int(Fx.num(v.permille)));
+                    loadFactors();
+                    return true;
+                }, model, "uw.setFactor");
+        }
+    ]]></mx:Script>
+
+    <mx:TabNavigator width="100%" height="100%" creationPolicy="all">
+        <mx:VBox label="Referrals" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="bottom">
+                <mx:FormItem label="Status" direction="vertical">
+                    <mx:ComboBox id="cbRefStatus" dataProvider="{refStatusOpts}" selectedIndex="1" tabIndex="1" change="loadReferrals()"/>
+                </mx:FormItem>
+                <mx:Button id="btnRefSearch" label="Search" tabIndex="2" click="loadReferrals()"/>
+                <mx:Button id="btnApprove" label="Approve..." tabIndex="3" enabled="false" click="decide(true)"/>
+                <mx:Button id="btnDecline" label="Decline..." tabIndex="4" enabled="false" click="decide(false)"/>
+            </mx:HBox>
+            <mx:DataGrid id="refGrid" dataProvider="{referrals}" width="100%" height="100%" tabIndex="5" change="updateButtons()">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="policy_no" headerText="Policy" width="110"/>
+                    <mx:DataGridColumn dataField="customer_name" headerText="Customer" width="150"/>
+                    <mx:DataGridColumn dataField="reason" headerText="Reason"/>
+                    <mx:DataGridColumn dataField="status" headerText="Status" width="70"/>
+                    <mx:DataGridColumn dataField="requested_by" headerText="Requested by" width="95"/>
+                    <mx:DataGridColumn dataField="created_at" headerText="Created" width="130"/>
+                    <mx:DataGridColumn dataField="decided_by" headerText="Decided by" width="90"/>
+                    <mx:DataGridColumn dataField="decision_note" headerText="Note" width="150"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblRefEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        </mx:VBox>
+
+        <mx:VBox label="Moratoria" width="100%" height="100%">
+            <mx:HBox width="100%">
+                <mx:Button id="btnMorRefresh" label="Refresh" tabIndex="10" click="loadMoratoria()"/>
+                <mx:Button id="btnAddMor" label="Add moratorium..." tabIndex="11" click="addMoratorium()"/>
+                <mx:Button id="btnToggleMor" label="Activate / deactivate" tabIndex="12" enabled="false" click="toggleMoratorium()"/>
+            </mx:HBox>
+            <mx:DataGrid id="morGrid" dataProvider="{moratoria}" width="100%" height="100%" tabIndex="13" change="updateButtons()">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="state" headerText="State" width="50"/>
+                    <mx:DataGridColumn dataField="zip_prefix" headerText="ZIP prefix" width="80"/>
+                    <mx:DataGridColumn dataField="peril" headerText="Peril" width="90"/>
+                    <mx:DataGridColumn dataField="start_date" headerText="Start" width="90"/>
+                    <mx:DataGridColumn dataField="end_date" headerText="End" width="90"/>
+                    <mx:DataGridColumn dataField="active" headerText="Active" width="55" labelFunction="Fx.yesNoCol"/>
+                    <mx:DataGridColumn dataField="note" headerText="Note"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblMorEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        </mx:VBox>
+
+        <mx:VBox label="Rating factors" width="100%" height="100%">
+            <mx:HBox width="100%">
+                <mx:Button id="btnFacRefresh" label="Refresh" tabIndex="20" click="loadFactors()"/>
+                <mx:Button id="btnEditFactor" label="Edit factor..." tabIndex="21" enabled="false" click="editFactor()"/>
+            </mx:HBox>
+            <mx:DataGrid id="facGrid" dataProvider="{factors}" width="100%" height="100%" tabIndex="22" doubleClickEnabled="true"
+                change="updateButtons()" doubleClick="editFactor()">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="factor_type" headerText="Factor type" width="160"/>
+                    <mx:DataGridColumn dataField="factor_key" headerText="Key" width="160"/>
+                    <mx:DataGridColumn dataField="permille" headerText="Permille" width="90" textAlign="right"/>
+                    <mx:DataGridColumn dataField="permille" headerText="Multiplier" width="90" textAlign="right" labelFunction="Fx.permilleCol"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblFacEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        </mx:VBox>
+    </mx:TabNavigator>
+</mx:VBox>

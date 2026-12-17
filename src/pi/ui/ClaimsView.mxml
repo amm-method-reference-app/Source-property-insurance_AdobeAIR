@@ -1,0 +1,421 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Not compiled or run. Constructs written from memory that may differ by SDK version: DataGrid doubleClickEnabled/doubleClick,
+  ComboBox labelFunction (item) and change event, DateField formatString="YYYY-MM-DD", TextArea in a Form, TabNavigator
+  creationPolicy, FieldDialog (pi.ui) pop-ups, [Bindable] on private vars.
+  Assumed row keys (the contract names tables, not result keys): claim rows = claim columns (optionally with policy_no and
+  customer_name); activity = ts, username, kind, note; reserves = reserve_type, amount_cents, updated_at; payments =
+  claim_payment columns. Reopen is offered when ClaimService.canTransition(status, "Reopened") allows it.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" paddingLeft="8" paddingRight="8" paddingTop="8" paddingBottom="8" verticalGap="6">
+    <mx:Script><![CDATA[
+        import mx.controls.Button;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.Const;
+        import pi.core.DateUtil;
+        import pi.core.Money;
+        import pi.security.Permission;
+        import pi.service.ClaimService;
+        import pi.service.PolicyService;
+        import pi.ui.FieldDialog;
+        import pi.ui.Fx;
+
+        public var model:AppModel;
+
+        [Bindable] private var statusOpts:Array = Fx.withAny([Const.CLM_OPEN, Const.CLM_REVIEW, Const.CLM_APPROVED, Const.CLM_DENIED, Const.CLM_CLOSED, Const.CLM_REOPENED]);
+        [Bindable] private var lossOpts:Array = Const.LOSS_TYPES;
+        [Bindable] private var claims:Array = [];
+        [Bindable] private var activity:Array = [];
+        [Bindable] private var reserves:Array = [];
+        [Bindable] private var payments:Array = [];
+        [Bindable] private var fnolPolicies:Array = [];
+        [Bindable] private var summary:String = "Select a claim to see details.";
+        private var current:Object = null;
+
+        public function refresh():void {
+            doSearch();
+        }
+
+        private function has(permission:String):Boolean {
+            return model != null && model.can(permission);
+        }
+
+        private function canMove(to:String):Boolean {
+            return current != null && ClaimService.canTransition(String(current.status), to);
+        }
+
+        private function isLive():Boolean {
+            return current != null && String(current.status) != Const.CLM_CLOSED && String(current.status) != Const.CLM_DENIED;
+        }
+
+        private function payStatus():String {
+            return payGrid.selectedItem == null ? "" : String(payGrid.selectedItem.status);
+        }
+
+        private function updateButtons():void {
+            var w:Boolean = has(Permission.CLAIM_WRITE);
+            btnFnolCreate.enabled = w;
+            btnAssign.enabled = w && current != null;
+            btnNote.enabled = w && current != null;
+            btnReserve.enabled = has(Permission.CLAIM_RESERVE) && isLive();
+            btnReview.enabled = w && canMove(Const.CLM_REVIEW);
+            btnApprove.enabled = w && canMove(Const.CLM_APPROVED);
+            btnDeny.enabled = w && canMove(Const.CLM_DENIED);
+            btnClose.enabled = w && canMove(Const.CLM_CLOSED);
+            btnReopen.enabled = w && canMove(Const.CLM_REOPENED);
+            btnFraud.enabled = has(Permission.CLAIM_FRAUD) && current != null;
+            btnPayRequest.enabled = has(Permission.CLAIM_PAY) && isLive();
+            btnPayApprove.enabled = has(Permission.CLAIM_PAY_APPROVE) && payStatus() == Const.PAY_PENDING;
+            btnPayVoid.enabled = (has(Permission.CLAIM_PAY_APPROVE) || has(Permission.CLAIM_PAY))
+                && (payStatus() == Const.PAY_PENDING || payStatus() == Const.PAY_APPROVED);
+            btnPayIssue.enabled = has(Permission.CLAIM_PAY) && payStatus() == Const.PAY_APPROVED;
+            btnRecovery.enabled = has(Permission.CLAIM_PAY) && current != null;
+        }
+
+        private function doSearch():void {
+            Fx.act("claims.search", btnSearch, function():void {
+                claims = ClaimService.search(model.ctx, txtSearch.text, Fx.sel(cbStatus), txtAssigned.text);
+                Fx.showEmpty(lblEmpty, claims.length);
+                if (current != null) {
+                    grid.selectedIndex = Fx.indexOfId(claims, Number(current.id));
+                    if (grid.selectedIndex < 0) {
+                        clearDetail();
+                    }
+                }
+            }, model, updateButtons);
+        }
+
+        private function clearDetail():void {
+            current = null;
+            activity = [];
+            reserves = [];
+            payments = [];
+            summary = "Select a claim to see details.";
+        }
+
+        private function loadDetail():void {
+            var sel:Object = grid.selectedItem;
+            if (sel == null) {
+                clearDetail();
+                updateButtons();
+                return;
+            }
+            showClaim(Number(sel.id));
+        }
+
+        private function showClaim(id:Number):void {
+            Fx.act("claims.detail", null, function():void {
+                var c:Object = ClaimService.get(model.ctx, id);
+                activity = ClaimService.activity(model.ctx, id);
+                reserves = ClaimService.reserves(model.ctx, id);
+                payments = ClaimService.payments(model.ctx, id);
+                var net:Number = ClaimService.netIncurred(model.ctx, id);
+                current = c;
+                summary = c.claim_no + "  " + c.status + "  " + c.loss_type + " loss " + c.loss_date + " (reported " + c.reported_date + ")  Policy "
+                    + Fx.policyCol(c, null) + "  Assigned " + (c.assigned_to == null ? "-" : c.assigned_to)
+                    + "\nReserve " + Money.fmt(Number(c.reserve_cents)) + "  Paid " + Money.fmt(Number(c.paid_cents)) + "  Recovered "
+                    + Money.fmt(Number(c.recovery_cents)) + "  Net incurred " + Money.fmt(net)
+                    + "  Fraud score " + c.fraud_score + (int(c.fraud_flag) == 1 ? "  FRAUD FLAG" : "") + "\n" + c.description;
+            }, model, updateButtons);
+        }
+
+        /** Reloads the list and the detail of one claim after an action changed it. */
+        private function reloadSelect(id:Number):void {
+            doSearch();
+            grid.selectedIndex = Fx.indexOfId(claims, id);
+            showClaim(id);
+        }
+
+        private function cid():Number {
+            return Number(current.id);
+        }
+
+        // ---- claim actions ----
+
+        private function assign():void {
+            var id:Number = cid();
+            Fx.ask("Assign claim", [Fx.field("user", "User name", "text", model.session.username)], function(v:Object):* {
+                ClaimService.assign(model.ctx, id, v.user);
+                reloadSelect(id);
+                return true;
+            }, model, "claims.assign");
+        }
+
+        private function addNote():void {
+            var id:Number = cid();
+            Fx.ask("Add note", [Fx.field("note", "Note", "area")], function(v:Object):* {
+                ClaimService.addNote(model.ctx, id, v.note);
+                reloadSelect(id);
+                return true;
+            }, model, "claims.note");
+        }
+
+        private function setReserve():void {
+            var id:Number = cid();
+            Fx.ask("Set reserve", [
+                Fx.field("type", "Reserve type", "combo", Const.RES_INDEMNITY, [Const.RES_INDEMNITY, Const.RES_EXPENSE]),
+                Fx.field("amount", "New amount", "money")
+            ], function(v:Object):* {
+                ClaimService.setReserve(model.ctx, id, v.type, UiUtil.parseMoney(v.amount, "Reserve amount"));
+                reloadSelect(id);
+                return true;
+            }, model, "claims.reserve");
+        }
+
+        private function review():void {
+            var id:Number = cid();
+            Fx.act("claims.review", btnReview, function():void {
+                ClaimService.review(model.ctx, id);
+                reloadSelect(id);
+            }, model, updateButtons);
+        }
+
+        private function approve():void {
+            var id:Number = cid();
+            Fx.act("claims.approve", btnApprove, function():void {
+                ClaimService.approve(model.ctx, id);
+                reloadSelect(id);
+            }, model, updateButtons, "Approve this claim?");
+        }
+
+        private function deny():void {
+            var id:Number = cid();
+            Fx.ask("Deny claim", [Fx.field("reason", "Reason", "area")], function(v:Object):* {
+                ClaimService.deny(model.ctx, id, v.reason);
+                reloadSelect(id);
+                return true;
+            }, model, "claims.deny");
+        }
+
+        private function closeClaim():void {
+            var id:Number = cid();
+            Fx.act("claims.close", btnClose, function():void {
+                ClaimService.close(model.ctx, id);
+                reloadSelect(id);
+            }, model, updateButtons, "Close this claim? Open reserves are set to zero.");
+        }
+
+        private function reopen():void {
+            var id:Number = cid();
+            Fx.ask("Reopen claim", [Fx.field("reason", "Reason", "area")], function(v:Object):* {
+                ClaimService.reopen(model.ctx, id, v.reason);
+                reloadSelect(id);
+                return true;
+            }, model, "claims.reopen");
+        }
+
+        private function fraudReview():void {
+            var id:Number = cid();
+            Fx.ask("Fraud review", [
+                Fx.field("flag", "Fraud flag set", "check", int(current.fraud_flag) == 1),
+                Fx.field("note", "Note (required)", "area")
+            ], function(v:Object):* {
+                ClaimService.fraudReview(model.ctx, id, v.flag, v.note);
+                reloadSelect(id);
+                return true;
+            }, model, "claims.fraud");
+        }
+
+        // ---- payments ----
+
+        private function requestPayment():void {
+            var id:Number = cid();
+            Fx.ask("Request payment", [
+                Fx.field("payee", "Payee"),
+                Fx.field("type", "Payment type", "combo", Const.PAY_INDEMNITY, [Const.PAY_INDEMNITY, Const.PAY_EXPENSE]),
+                Fx.field("amount", "Amount", "money")
+            ], function(v:Object):* {
+                ClaimService.requestPayment(model.ctx, id, v.payee, v.type, UiUtil.parseMoney(v.amount, "Amount"));
+                reloadSelect(id);
+                return true;
+            }, model, "claims.requestPayment");
+        }
+
+        private function payAction(key:String, btn:Button, fn:Function, confirmText:String):void {
+            var id:Number = cid();
+            var payId:Number = Number(payGrid.selectedItem.id);
+            Fx.act(key, btn, function():void {
+                fn(payId);
+                reloadSelect(id);
+            }, model, updateButtons, confirmText);
+        }
+
+        private function approvePayment():void {
+            if (payGrid.selectedItem != null) {
+                payAction("claims.approvePayment", btnPayApprove, function(payId:Number):void {
+                    ClaimService.approvePayment(model.ctx, payId);
+                }, "Approve this payment?");
+            }
+        }
+
+        private function issuePayment():void {
+            if (payGrid.selectedItem != null) {
+                payAction("claims.issuePayment", btnPayIssue, function(payId:Number):void {
+                    ClaimService.issuePayment(model.ctx, payId);
+                }, "Issue this payment?");
+            }
+        }
+
+        private function voidPayment():void {
+            if (payGrid.selectedItem == null) {
+                return;
+            }
+            var id:Number = cid();
+            var payId:Number = Number(payGrid.selectedItem.id);
+            Fx.ask("Void payment", [Fx.field("reason", "Reason", "area")], function(v:Object):* {
+                ClaimService.voidPayment(model.ctx, payId, v.reason);
+                reloadSelect(id);
+                return true;
+            }, model, "claims.voidPayment");
+        }
+
+        private function recordRecovery():void {
+            var id:Number = cid();
+            Fx.ask("Record recovery", [Fx.field("source", "Source"), Fx.field("amount", "Amount", "money")], function(v:Object):* {
+                ClaimService.recordRecovery(model.ctx, id, v.source, UiUtil.parseMoney(v.amount, "Amount"));
+                reloadSelect(id);
+                return true;
+            }, model, "claims.recovery");
+        }
+
+        // ---- first notice of loss ----
+
+        private function policyLabel(item:Object):String {
+            return item.policy_no + "  " + item.status + "  " + Fx.custName(item);
+        }
+
+        private function findPolicies():void {
+            Fx.act("claims.findPolicy", btnFindPolicy, function():void {
+                fnolPolicies = PolicyService.search(model.ctx, txtPolicySearch.text, "");
+                cbPolicy.validateNow();
+                cbPolicy.selectedIndex = fnolPolicies.length > 0 ? 0 : -1;
+                Fx.showEmpty(lblFnolEmpty, fnolPolicies.length);
+            }, model);
+        }
+
+        private function createFnol():void {
+            var p:Object = cbPolicy.selectedItem;
+            if (p == null) {
+                UiUtil.info("Search for a policy and choose it first.", "New claim");
+                return;
+            }
+            Fx.act("claims.fnol", btnFnolCreate, function():void {
+                var id:Number = ClaimService.fnol(model.ctx, {policyId: Number(p.id), lossDate: Fx.dateText(dfLoss),
+                    lossType: String(cbLoss.selectedItem), description: txtDesc.text});
+                txtDesc.text = "";
+                tabs.selectedIndex = 0;
+                reloadSelect(id);
+            }, model, updateButtons);
+        }
+    ]]></mx:Script>
+
+    <mx:HBox width="100%" verticalAlign="bottom">
+        <mx:FormItem label="Search" direction="vertical">
+            <mx:TextInput id="txtSearch" width="200" tabIndex="1" maxChars="80" enter="doSearch()"/>
+        </mx:FormItem>
+        <mx:FormItem label="Status" direction="vertical">
+            <mx:ComboBox id="cbStatus" dataProvider="{statusOpts}" tabIndex="2"/>
+        </mx:FormItem>
+        <mx:FormItem label="Assigned to" direction="vertical">
+            <mx:TextInput id="txtAssigned" width="110" tabIndex="3" maxChars="32" enter="doSearch()"/>
+        </mx:FormItem>
+        <mx:Button id="btnSearch" label="Search" tabIndex="4" click="doSearch()"/>
+    </mx:HBox>
+
+    <mx:DataGrid id="grid" dataProvider="{claims}" width="100%" height="140" tabIndex="5" doubleClickEnabled="true"
+        change="loadDetail()" doubleClick="loadDetail()">
+        <mx:columns>
+            <mx:DataGridColumn dataField="claim_no" headerText="Claim" width="100"/>
+            <mx:DataGridColumn headerText="Policy" width="100" labelFunction="Fx.policyCol"/>
+            <mx:DataGridColumn dataField="status" headerText="Status" width="90"/>
+            <mx:DataGridColumn dataField="loss_type" headerText="Loss" width="70"/>
+            <mx:DataGridColumn dataField="loss_date" headerText="Loss date" width="90"/>
+            <mx:DataGridColumn dataField="assigned_to" headerText="Assigned" width="90"/>
+            <mx:DataGridColumn dataField="reserve_cents" headerText="Reserve" width="100" textAlign="right" labelFunction="Fx.moneyCol"/>
+            <mx:DataGridColumn dataField="paid_cents" headerText="Paid" width="100" textAlign="right" labelFunction="Fx.moneyCol"/>
+            <mx:DataGridColumn dataField="fraud_flag" headerText="Fraud" width="50" labelFunction="Fx.yesNoCol"/>
+        </mx:columns>
+    </mx:DataGrid>
+    <mx:Label id="lblEmpty" text="No records found." visible="false" includeInLayout="false"/>
+
+    <mx:Text id="lblSummary" text="{summary}" width="100%" height="64"/>
+    <mx:HBox width="100%">
+        <mx:Button id="btnAssign" label="Assign..." tabIndex="6" enabled="false" click="assign()"/>
+        <mx:Button id="btnNote" label="Note..." tabIndex="7" enabled="false" click="addNote()"/>
+        <mx:Button id="btnReserve" label="Set reserve..." tabIndex="8" enabled="false" click="setReserve()"/>
+        <mx:Button id="btnReview" label="Review" tabIndex="9" enabled="false" click="review()"/>
+        <mx:Button id="btnApprove" label="Approve" tabIndex="10" enabled="false" click="approve()"/>
+        <mx:Button id="btnDeny" label="Deny..." tabIndex="11" enabled="false" click="deny()"/>
+        <mx:Button id="btnClose" label="Close" tabIndex="12" enabled="false" click="closeClaim()"/>
+        <mx:Button id="btnReopen" label="Reopen..." tabIndex="13" enabled="false" click="reopen()"/>
+        <mx:Button id="btnFraud" label="Fraud review..." tabIndex="14" enabled="false" click="fraudReview()"/>
+    </mx:HBox>
+
+    <mx:TabNavigator id="tabs" width="100%" height="100%" tabIndex="15" creationPolicy="all">
+        <mx:VBox label="Activity" width="100%" height="100%">
+            <mx:DataGrid id="actGrid" dataProvider="{activity}" width="100%" height="100%">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="ts" headerText="When" width="140"/>
+                    <mx:DataGridColumn dataField="username" headerText="User" width="90"/>
+                    <mx:DataGridColumn dataField="kind" headerText="Kind" width="110"/>
+                    <mx:DataGridColumn dataField="note" headerText="Note"/>
+                </mx:columns>
+            </mx:DataGrid>
+        </mx:VBox>
+        <mx:VBox label="Reserves" width="100%" height="100%">
+            <mx:DataGrid id="resGrid" dataProvider="{reserves}" width="100%" height="100%">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="reserve_type" headerText="Type" width="120"/>
+                    <mx:DataGridColumn dataField="amount_cents" headerText="Amount" width="140" textAlign="right" labelFunction="Fx.moneyCol"/>
+                    <mx:DataGridColumn dataField="updated_at" headerText="Updated"/>
+                </mx:columns>
+            </mx:DataGrid>
+        </mx:VBox>
+        <mx:VBox label="Payments" width="100%" height="100%">
+            <mx:HBox width="100%">
+                <mx:Button id="btnPayRequest" label="Request..." enabled="false" click="requestPayment()"/>
+                <mx:Button id="btnPayApprove" label="Approve" enabled="false" click="approvePayment()"/>
+                <mx:Button id="btnPayVoid" label="Void..." enabled="false" click="voidPayment()"/>
+                <mx:Button id="btnPayIssue" label="Issue" enabled="false" click="issuePayment()"/>
+                <mx:Button id="btnRecovery" label="Record recovery..." enabled="false" click="recordRecovery()"/>
+            </mx:HBox>
+            <mx:DataGrid id="payGrid" dataProvider="{payments}" width="100%" height="100%" change="updateButtons()">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="payee" headerText="Payee" width="150"/>
+                    <mx:DataGridColumn dataField="payment_type" headerText="Type" width="80"/>
+                    <mx:DataGridColumn dataField="amount_cents" headerText="Amount" width="110" textAlign="right" labelFunction="Fx.moneyCol"/>
+                    <mx:DataGridColumn dataField="status" headerText="Status" width="70"/>
+                    <mx:DataGridColumn dataField="requested_by" headerText="Requested by" width="95"/>
+                    <mx:DataGridColumn dataField="approved_by" headerText="Approved by" width="95"/>
+                    <mx:DataGridColumn dataField="issued_date" headerText="Issued" width="90"/>
+                </mx:columns>
+            </mx:DataGrid>
+        </mx:VBox>
+        <mx:VBox label="New claim (FNOL)" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="bottom">
+                <mx:FormItem label="Policy search" direction="vertical">
+                    <mx:TextInput id="txtPolicySearch" width="170" maxChars="80" enter="findPolicies()"/>
+                </mx:FormItem>
+                <mx:Button id="btnFindPolicy" label="Find" click="findPolicies()"/>
+                <mx:FormItem label="Policy" direction="vertical">
+                    <mx:ComboBox id="cbPolicy" dataProvider="{fnolPolicies}" labelFunction="policyLabel" width="320"/>
+                </mx:FormItem>
+                <mx:Label id="lblFnolEmpty" text="No records found." visible="false" includeInLayout="false"/>
+            </mx:HBox>
+            <mx:HBox width="100%" verticalAlign="bottom">
+                <mx:FormItem label="Loss date" direction="vertical">
+                    <mx:DateField id="dfLoss" formatString="YYYY-MM-DD" editable="true" creationComplete="Fx.setDate(dfLoss, DateUtil.today())"/>
+                </mx:FormItem>
+                <mx:FormItem label="Loss type" direction="vertical">
+                    <mx:ComboBox id="cbLoss" dataProvider="{lossOpts}"/>
+                </mx:FormItem>
+            </mx:HBox>
+            <mx:FormItem label="Description" direction="vertical" width="100%">
+                <mx:TextArea id="txtDesc" width="100%" height="60" maxChars="500"/>
+            </mx:FormItem>
+            <mx:Button id="btnFnolCreate" label="Create claim" click="createFnol()"/>
+        </mx:VBox>
+    </mx:TabNavigator>
+</mx:VBox>

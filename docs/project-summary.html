@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project summary: property insurance on Adobe AIR</title>
+<style>body{font-family:Arial,Helvetica,sans-serif;background:#e6e6e6;margin:0;padding:24px;color:#222}
+.wrap{max-width:1000px;margin:0 auto}h1{margin:0 0 4px}h2{margin:0 0 10px;font-size:18px}
+.card{background:#fff;border-radius:6px;padding:18px 22px;margin:16px 0;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #ddd}
+th{background:#f3f3f3}td.n,th.n{text-align:right}.warn{background:#fff4d6;border-left:4px solid #c88a00;padding:10px 14px}
+.bad{color:#a00;font-weight:bold}.muted{color:#666;font-size:13px}code{background:#f0f0f0;padding:1px 4px}
+.bar{background:#1b4f8a;color:#fff;padding:14px 22px;border-radius:6px}.bar h1{margin:0;font-size:24px}.bar .muted{color:#eee}a{color:#1b4f8a}</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="bar"><h1>Property insurance on Adobe AIR (ActionScript 3 + Flex MXML)</h1>
+<div class="muted">Measured 2026-12-16T12:16:38.979Z by <code>tools/count_loc.js</code></div></div>
+<div class="card warn"><b>Status: source-complete, not run.</b> Nothing was compiled, packaged or executed. No test has run.
+There is no Flex SDK, AIR SDK, Java or Flash runtime on the build machine. No application feature is "verified by execution".
+Web search was unavailable; only one reference page was read, so era and version statements are unverified.</div>
+<div class="card"><h2>Size (script output)</h2>
+<table><tr><th>Kind</th><th class="n">Files</th><th class="n">Physical lines</th><th class="n">Code lines</th></tr><tr><td>app</td><td class="n">60</td><td class="n">8,854</td><td class="n">7,483</td></tr><tr><td>test</td><td class="n">43</td><td class="n">5,901</td><td class="n">4,995</td></tr><tr><td>markup</td><td class="n">18</td><td class="n">1,169</td><td class="n">1,025</td></tr><tr><td>sql</td><td class="n">1</td><td class="n">343</td><td class="n">314</td></tr><tr><td>generated</td><td class="n">1</td><td class="n">58</td><td class="n">57</td></tr><tr><td>tooling</td><td class="n">8</td><td class="n">1,120</td><td class="n">955</td></tr><tr><td>source</td><td class="n">103</td><td class="n">14,755</td><td class="n">12,478</td></tr></table>
+<p class="muted">"Code" excludes blank lines and comment-only lines. Test declarations found (regex count of <code>add("name", function</code>, not passes): 402.
+Target: about 10,000 lines (reference range 8,500 to 11,500). Application plus test code is 12,478, which is above that range.
+Markup (MXML layout, app descriptor) and SQL are reported separately, as is the generated <code>SchemaSql.as</code>. Nothing was padded.</p></div>
+<div class="card"><h2>Largest files by code lines</h2>
+<table><tr><th>File</th><th>Kind</th><th class="n">Code lines</th></tr><tr><td>tools/static_check.js</td><td>tooling</td><td class="n">506</td></tr>
+<tr><td>src/pi/service/ClaimService.as</td><td>app</td><td class="n">483</td></tr>
+<tr><td>src/pi/service/BillingService.as</td><td>app</td><td class="n">459</td></tr>
+<tr><td>src/pi/service/PolicyService.as</td><td>app</td><td class="n">409</td></tr>
+<tr><td>src/pi/service/SeedService.as</td><td>app</td><td class="n">363</td></tr>
+<tr><td>src/pi/test/PolicyLifecycleTest.as</td><td>test</td><td class="n">345</td></tr>
+<tr><td>sql/schema.sql</td><td>sql</td><td class="n">314</td></tr>
+<tr><td>src/pi/test/UnderwritingTest.as</td><td>test</td><td class="n">268</td></tr>
+<tr><td>src/pi/ui/ClaimsView.mxml (script)</td><td>app</td><td class="n">260</td></tr>
+<tr><td>src/pi/service/ReportService.as</td><td>app</td><td class="n">254</td></tr></table></div>
+<div class="card"><h2>Verification states</h2>
+<table><tr><th>State</th><th>What is in it</th></tr>
+<tr><td>Verified by execution</td><td>Only these local Node commands ran (listed below). Nothing in the ActionScript or MXML application.</td></tr>
+<tr><td>Statically checked</td><td>87 .as files, 17 .mxml files, 25 tables by <code>tools/static_check.js</code>:
+0 errors, 0 warnings. Heuristic cross-reference, not a compiler.</td></tr>
+<tr><td>Not run</td><td>Every application feature, all 402 declared tests, the seed, and the batch jobs. Nothing was compiled.</td></tr></table></div>
+<div class="card"><h2>Commands that really ran</h2>
+<table><tr><th>Command</th><th>Result</th></tr><tr><td><code>node tools/gen_schema_as.js</code></td><td>PASS: generated SchemaSql.as from sql/schema.sql (25 tables, 51 statements). This only checks the text of the schema file; no SQLite engine parsed it.</td></tr>
+<tr><td><code>node tools/gen_crypto_vectors.js</code></td><td>Printed SHA-256, HMAC-SHA-256 and PBKDF2 known-answer vectors from Node's built-in crypto and wrote no files. The ActionScript implementations were NOT run against them.</td></tr>
+<tr><td><code>node tools/static_check.js --out docs/static-check.json</code></td><td>Heuristic cross-reference check after the last source edit: 87 .as files, 17 .mxml files, 25 tables, 0 errors and 0 warnings. Not a compiler.</td></tr>
+<tr><td><code>node tools/count_loc.js --out docs/loc-measurement.json</code></td><td>Measured after the last source edit: application 7,483 code lines, test 4,995 code lines, total source 12,478 code lines; 402 test declarations; 17 MXML files. Above the 8,500-11,500 reference range.</td></tr>
+<tr><td><code>node tools/build_pages.js</code></td><td>Wrote docs/project-summary.html and docs/token-usage-and-time.html from the records above.</td></tr>
+<tr><td><code>node tools/check_html.js</code></td><td>Tags balanced and relative links resolve in both pages (8 and 1 links checked).</td></tr></table>
+<p class="muted">Only local Node commands ran. No ActionScript, MXML or SQL was compiled, loaded or executed. Results copied from the console on 2026-12-16 after the last source edit.</p></div>
+<div class="card"><h2>Documents</h2><ul>
+<li><a href="../README.md">README.md</a></li>
+<li><a href="STATUS.md">STATUS.md</a> (feature status, unverified constructs)</li>
+<li><a href="BRING-UP.md">BRING-UP.md</a> (install SDKs, build, create DB, seed, tests)</li>
+<li><a href="OPERATIONS.md">OPERATIONS.md</a> (operations, troubleshooting, backup, acceptance)</li>
+<li><a href="ARCHITECTURE.md">ARCHITECTURE.md</a> (layers, dependencies, network matrix, deviations)</li>
+<li><a href="RESEARCH-NOTE.md">RESEARCH-NOTE.md</a></li>
+<li><a href="LICENCE-ROUTES-REQUEST-DRAFT.md">LICENCE-ROUTES-REQUEST-DRAFT.md</a> (template, not sent)</li>
+<li><a href="token-usage-and-time.html">token-usage-and-time.html</a></li></ul></div>
+</div>
+</body>
+</html>

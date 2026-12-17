@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Constructs written from memory that may differ by SDK version: TitleWindow showCloseButton/close, PopUpManager.centerPopUp,
+  DateField formatString="YYYY-MM-DD" and editable, FlexEvent.ENTER on TextInput, building Form/FormItem children from code
+  before the dialog is initialised, tabIndex on code-built controls.
+-->
+<mx:TitleWindow xmlns:mx="http://www.adobe.com/2006/mxml" layout="vertical" showCloseButton="true" minWidth="400"
+    close="closeMe()" creationComplete="PopUpManager.centerPopUp(this)" keyDown="onKey(event)">
+    <mx:Script><![CDATA[
+        import flash.events.Event;
+        import flash.events.KeyboardEvent;
+        import flash.events.MouseEvent;
+        import flash.ui.Keyboard;
+
+        import mx.containers.Form;
+        import mx.containers.FormItem;
+        import mx.containers.HBox;
+        import mx.controls.Button;
+        import mx.controls.CheckBox;
+        import mx.controls.ComboBox;
+        import mx.controls.DateField;
+        import mx.controls.TextArea;
+        import mx.controls.TextInput;
+        import mx.core.UIComponent;
+        import mx.events.FlexEvent;
+        import mx.managers.PopUpManager;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+
+        private var _onOk:Function;
+        private var _model:AppModel;
+        private var _key:String;
+        private var _specs:Array = [];
+        private var _controls:Object = {};
+        private var _ok:Button;
+
+        /** Builds the form from field specs (see Fx.field). Called by Fx.ask right after the pop-up is created. */
+        public function setup(heading:String, fields:Array, onOk:Function, model:AppModel, key:String):void {
+            this.title = heading;
+            _onOk = onOk;
+            _model = model;
+            _key = key;
+            _specs = fields;
+            var form:Form = new Form();
+            for (var i:int = 0; i < fields.length; i++) {
+                var spec:Object = fields[i];
+                var ctl:UIComponent = makeControl(spec, i + 1);
+                _controls[spec.key] = ctl;
+                var item:FormItem = new FormItem();
+                item.label = String(spec.label);
+                item.addChild(ctl);
+                form.addChild(item);
+            }
+            addChild(form);
+            var bar:HBox = new HBox();
+            _ok = new Button();
+            _ok.label = "OK";
+            _ok.tabIndex = fields.length + 1;
+            _ok.addEventListener(MouseEvent.CLICK, onOkClick);
+            var cancel:Button = new Button();
+            cancel.label = "Cancel";
+            cancel.tabIndex = fields.length + 2;
+            cancel.addEventListener(MouseEvent.CLICK, onCancelClick);
+            bar.addChild(_ok);
+            bar.addChild(cancel);
+            addChild(bar);
+        }
+
+        private function makeControl(spec:Object, tab:int):UIComponent {
+            var kind:String = String(spec.kind);
+            if (kind == "area") {
+                var ta:TextArea = new TextArea();
+                ta.width = 300;
+                ta.height = 70;
+                ta.text = String(spec.value);
+                ta.tabIndex = tab;
+                return ta;
+            }
+            if (kind == "date") {
+                var df:DateField = new DateField();
+                df.formatString = "YYYY-MM-DD";
+                df.editable = true;
+                df.tabIndex = tab;
+                Fx.setDate(df, String(spec.value));
+                return df;
+            }
+            if (kind == "combo") {
+                var cb:ComboBox = new ComboBox();
+                cb.dataProvider = spec.options;
+                cb.tabIndex = tab;
+                Fx.select(cb, String(spec.value));
+                if (cb.selectedIndex < 0 && (spec.options as Array).length > 0) {
+                    cb.selectedIndex = 0;
+                }
+                return cb;
+            }
+            if (kind == "check") {
+                var chk:CheckBox = new CheckBox();
+                chk.selected = (spec.value === true);
+                chk.tabIndex = tab;
+                return chk;
+            }
+            var ti:TextInput = new TextInput();
+            ti.width = 300;
+            ti.text = String(spec.value);
+            ti.tabIndex = tab;
+            ti.addEventListener(FlexEvent.ENTER, onOkClick);
+            return ti;
+        }
+
+        private function readValue(spec:Object):* {
+            var ctl:UIComponent = _controls[spec.key];
+            var kind:String = String(spec.kind);
+            if (kind == "date") {
+                return Fx.dateText(DateField(ctl));
+            }
+            if (kind == "combo") {
+                return ComboBox(ctl).selectedItem == null ? "" : String(ComboBox(ctl).selectedItem);
+            }
+            if (kind == "check") {
+                return CheckBox(ctl).selected;
+            }
+            return Object(ctl).text;
+        }
+
+        private function onOkClick(ev:Event):void {
+            var vals:Object = {};
+            for (var i:int = 0; i < _specs.length; i++) {
+                vals[_specs[i].key] = readValue(_specs[i]);
+            }
+            var keep:Boolean = false;
+            var ran:Boolean = false;
+            _ok.enabled = false;
+            try {
+                ran = UiUtil.guarded(_key, function():void {
+                    keep = (_onOk(vals) === false);
+                }, _model);
+            } finally {
+                _ok.enabled = true;
+            }
+            if (ran && !keep) {
+                closeMe();
+            }
+        }
+
+        private function onCancelClick(ev:Event):void {
+            closeMe();
+        }
+
+        private function onKey(ev:KeyboardEvent):void {
+            if (ev.keyCode == Keyboard.ESCAPE) {
+                closeMe();
+            }
+        }
+
+        public function closeMe():void {
+            PopUpManager.removePopUp(this);
+        }
+    ]]></mx:Script>
+</mx:TitleWindow>

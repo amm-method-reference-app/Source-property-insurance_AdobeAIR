@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TasksView: my tasks and diary entries with filters, create, complete, cancel.
+  Written from memory and not compiler-checked: DataGrid change/doubleClick events, DateField formatString="YYYY-MM-DD"
+  and selectedDate (via Fx), CheckBox "selected" property, TextInput "enter" event, ComboBox selectedItem, TextArea "text".
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" width="100%" height="100%" paddingLeft="6" paddingRight="6" paddingTop="6" paddingBottom="6">
+    <mx:Script><![CDATA[
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.core.Const;
+        import pi.security.Permission;
+        import pi.service.TaskService;
+
+        public var model:AppModel;
+
+        [Bindable] private var statuses:Array = Fx.withAny([Const.TASK_OPEN, Const.TASK_DONE, Const.TASK_CANCELLED]);
+        [Bindable] private var kindsFilter:Array = Fx.withAny([Const.TASK_TASK, Const.TASK_DIARY, Const.TASK_NOTIFICATION]);
+        [Bindable] private var kindsNew:Array = [Const.TASK_TASK, Const.TASK_DIARY];
+        [Bindable] private var priorities:Array = Const.PRIORITIES;
+        [Bindable] private var relTypes:Array = Fx.withAny([Const.OWNER_CUSTOMER, Const.OWNER_POLICY, Const.OWNER_CLAIM]);
+
+        public function refresh():void {
+            if (model == null) {
+                return;
+            }
+            var canWrite:Boolean = model.can(Permission.TASK_WRITE);
+            GridKit.show(boxNew, canWrite);
+            GridKit.show(btnDone, canWrite);
+            GridKit.show(btnCancel, canWrite);
+            if (tiAssignee.text.length == 0 && model.session != null) {
+                tiAssignee.text = model.session.username;
+            }
+            onSearch();
+        }
+
+        private function onSearch():void {
+            Fx.act("tasks.search", btnSearch, function():void {
+                var who:String = chkMine.selected ? model.session.username : "";
+                var rows:Array = TaskService.list(model.ctx, who, Fx.sel(cbStatus), Fx.sel(cbKind), Fx.dateText(dfDue), model.searchLimit);
+                dgTasks.dataProvider = rows;
+                GridKit.showEmpty(lblEmpty, rows.length);
+                lblDetail.text = "";
+            }, model);
+        }
+
+        private function onShowDetail():void {
+            var t:Object = dgTasks.selectedItem;
+            if (t == null) {
+                lblDetail.text = "";
+                return;
+            }
+            lblDetail.text = UiUtil.str(t, "title") + ": " + UiUtil.str(t, "description")
+                + (UiUtil.str(t, "related_type").length > 0 ? "   (related: " + UiUtil.str(t, "related_type") + " " + UiUtil.str(t, "related_id") + ")" : "");
+        }
+
+        private function selectedTask():Object {
+            if (dgTasks.selectedItem == null) {
+                throw AppError.validation("Select a task first.");
+            }
+            return dgTasks.selectedItem;
+        }
+
+        private function onComplete():void {
+            Fx.act("tasks.complete", btnDone, function():void {
+                TaskService.complete(model.ctx, Number(selectedTask().id));
+                onSearch();
+            }, model);
+        }
+
+        private function onCancel():void {
+            Fx.act("tasks.cancel", btnCancel, function():void {
+                TaskService.cancel(model.ctx, Number(selectedTask().id));
+                onSearch();
+            }, model, null, "Cancel the selected task?");
+        }
+
+        private function onCreate():void {
+            Fx.act("tasks.create", btnCreate, function():void {
+                var f:Object = {
+                    kind: Fx.sel(cbNewKind),
+                    title: tiTitle.text,
+                    description: taDesc.text,
+                    dueDate: Fx.dateText(dfNewDue),
+                    priority: Fx.sel(cbPriority),
+                    assignedTo: tiAssignee.text,
+                    relatedType: Fx.sel(cbRelType),
+                    relatedId: GridKit.id(tiRelId.text, "Related id", false)
+                };
+                TaskService.create(model.ctx, f);
+                tiTitle.text = "";
+                taDesc.text = "";
+                UiUtil.info("Saved.");
+                onSearch();
+            }, model);
+        }
+    ]]></mx:Script>
+
+    <mx:HBox width="100%" verticalAlign="middle">
+        <mx:CheckBox id="chkMine" label="Only mine" selected="true" tabIndex="1"/>
+        <mx:Label text="Status"/>
+        <mx:ComboBox id="cbStatus" dataProvider="{statuses}" tabIndex="2"/>
+        <mx:Label text="Kind"/>
+        <mx:ComboBox id="cbKind" dataProvider="{kindsFilter}" tabIndex="3"/>
+        <mx:Label text="Due on or before"/>
+        <mx:DateField id="dfDue" formatString="YYYY-MM-DD" tabIndex="4"/>
+        <mx:Button id="btnSearch" label="Search" tabIndex="5" click="onSearch()"/>
+        <mx:Spacer width="100%"/>
+        <mx:Button id="btnDone" label="Complete selected" tabIndex="6" click="onComplete()"/>
+        <mx:Button id="btnCancel" label="Cancel selected" tabIndex="7" click="onCancel()"/>
+    </mx:HBox>
+    <mx:DataGrid id="dgTasks" width="100%" height="300" tabIndex="8" doubleClickEnabled="true" change="onShowDetail()" doubleClick="onShowDetail()">
+        <mx:columns>
+            <mx:DataGridColumn headerText="Kind" dataField="kind" width="85"/>
+            <mx:DataGridColumn headerText="Title" dataField="title"/>
+            <mx:DataGridColumn headerText="Due" dataField="due_date" width="90"/>
+            <mx:DataGridColumn headerText="Priority" dataField="priority" width="70"/>
+            <mx:DataGridColumn headerText="Status" dataField="status" width="85"/>
+            <mx:DataGridColumn headerText="Assigned to" dataField="assigned_to" width="110"/>
+            <mx:DataGridColumn headerText="Related" dataField="related_type" width="80"/>
+            <mx:DataGridColumn headerText="Id" dataField="related_id" width="55"/>
+            <mx:DataGridColumn headerText="Created" dataField="created_at" width="140"/>
+        </mx:columns>
+    </mx:DataGrid>
+    <mx:Label id="lblEmpty" text="No records found." visible="false" includeInLayout="false"/>
+    <mx:Label id="lblDetail" text="" width="100%"/>
+
+    <mx:VBox id="boxNew" width="100%" verticalGap="4">
+        <mx:Label text="New task or diary entry" fontWeight="bold"/>
+        <mx:HBox width="100%" verticalAlign="middle">
+            <mx:ComboBox id="cbNewKind" dataProvider="{kindsNew}" tabIndex="10"/>
+            <mx:Label text="Title"/>
+            <mx:TextInput id="tiTitle" width="300" tabIndex="11" enter="onCreate()"/>
+            <mx:Label text="Due"/>
+            <mx:DateField id="dfNewDue" formatString="YYYY-MM-DD" tabIndex="12"/>
+            <mx:Label text="Priority"/>
+            <mx:ComboBox id="cbPriority" dataProvider="{priorities}" selectedIndex="1" tabIndex="13"/>
+        </mx:HBox>
+        <mx:HBox width="100%" verticalAlign="middle">
+            <mx:Label text="Assigned to"/>
+            <mx:TextInput id="tiAssignee" width="110" tabIndex="14"/>
+            <mx:Label text="Related"/>
+            <mx:ComboBox id="cbRelType" dataProvider="{relTypes}" tabIndex="15"/>
+            <mx:TextInput id="tiRelId" width="60" tabIndex="16"/>
+            <mx:Label text="Description"/>
+            <mx:TextArea id="taDesc" width="100%" height="50" tabIndex="17"/>
+            <mx:Button id="btnCreate" label="Create" tabIndex="18" click="onCreate()"/>
+        </mx:HBox>
+    </mx:VBox>
+</mx:VBox>

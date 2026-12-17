@@ -1,0 +1,315 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BillingView: invoices, payments, refunds, void, policy balance, commissions, aging report. No business rules here.
+  Written from memory and not compiler-checked: mx:TabNavigator child "label" attribute, DataGrid doubleClickEnabled/
+  doubleClick/change events, TextInput "enter" event, DateField formatString="YYYY-MM-DD" and selectedDate (via Fx),
+  DataGridColumn labelFunction attribute (wrapped by private functions), ComboBox selectedItem with a string array.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" width="100%" height="100%" paddingLeft="6" paddingRight="6" paddingTop="6" paddingBottom="6">
+    <mx:Script><![CDATA[
+        import mx.controls.dataGridClasses.DataGridColumn;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.core.Const;
+        import pi.core.DateUtil;
+        import pi.core.Money;
+        import pi.security.Permission;
+        import pi.service.BillingService;
+
+        public var model:AppModel;
+
+        [Bindable] private var statuses:Array = Fx.withAny([Const.INV_OPEN, Const.INV_PARTIAL, Const.INV_PAID, Const.INV_OVERDUE, Const.INV_VOID]);
+        [Bindable] private var methods:Array = Const.METHODS;
+
+        public function refresh():void {
+            if (model == null) {
+                return;
+            }
+            var canRead:Boolean = model.can(Permission.BILLING_READ);
+            var canWrite:Boolean = model.can(Permission.BILLING_WRITE);
+            lblDenied.visible = !canRead;
+            lblDenied.includeInLayout = !canRead;
+            tabs.visible = canRead;
+            tabs.includeInLayout = canRead;
+            GridKit.show(boxWrite, canWrite);
+            GridKit.show(boxApprove, model.can(Permission.REFUND_APPROVE));
+            GridKit.show(btnComPay, canWrite);
+            Fx.setDate(dfPay, DateUtil.today());
+            if (canRead) {
+                loadInvoices(0);
+            }
+        }
+
+        private function moneyCol(item:Object, col:DataGridColumn):String {
+            return GridKit.centsCol(item, col);
+        }
+
+        private function onSearch():void {
+            loadInvoices(0);
+        }
+
+        /** Reloads the invoice list and re-selects keepId when it is still listed. */
+        private function loadInvoices(keepId:Number):void {
+            Fx.act("billing.search", btnSearch, function():void {
+                var rows:Array = BillingService.searchInvoices(model.ctx, tiSearch.text, Fx.sel(cbStatus),
+                    GridKit.id(tiPolicy.text, "Policy id", false), model.searchLimit);
+                dgInv.dataProvider = rows;
+                GridKit.showEmpty(lblInvEmpty, rows.length);
+                var at:int = keepId > 0 ? Fx.indexOfId(rows, keepId) : -1;
+                dgInv.selectedIndex = at;
+                loadPayments();
+            }, model);
+        }
+
+        private function loadPayments():void {
+            var inv:Object = dgInv.selectedItem;
+            if (inv == null) {
+                dgPay.dataProvider = [];
+                GridKit.showEmpty(lblPayEmpty, 0);
+                lblSelected.text = "No invoice selected.";
+                return;
+            }
+            lblSelected.text = "Invoice " + UiUtil.str(inv, "invoice_no") + " (" + UiUtil.str(inv, "status") + "), policy " + UiUtil.str(inv, "policy_id")
+                + ", amount " + GridKit.cents(inv.amount_cents) + ", paid " + GridKit.cents(inv.paid_cents);
+            tiBalPolicy.text = UiUtil.str(inv, "policy_id");
+            var pays:Array = BillingService.payments(model.ctx, Number(inv.id));
+            dgPay.dataProvider = pays;
+            GridKit.showEmpty(lblPayEmpty, pays.length);
+        }
+
+        private function onInvSelect():void {
+            UiUtil.guarded("billing.select", loadPayments, model);
+        }
+
+        private function onInvOpen():void {
+            UiUtil.guarded("billing.detail", function():void {
+                if (dgInv.selectedItem == null) {
+                    return;
+                }
+                UiUtil.info(GridKit.lines(BillingService.getInvoice(model.ctx, Number(dgInv.selectedItem.id))), "Invoice detail");
+            }, model);
+        }
+
+        private function selectedInvoice():Object {
+            if (dgInv.selectedItem == null) {
+                throw AppError.validation("Select an invoice first.");
+            }
+            return dgInv.selectedItem;
+        }
+
+        private function afterChange():void {
+            loadInvoices(dgInv.selectedItem == null ? 0 : Number(dgInv.selectedItem.id));
+        }
+
+        private function onPay():void {
+            Fx.act("billing.pay", btnPay, function():void {
+                var inv:Object = selectedInvoice();
+                BillingService.recordPayment(model.ctx, Number(inv.id), UiUtil.parseMoney(tiPayAmt.text, "Amount"),
+                    Fx.sel(cbPayMethod), tiPayRef.text, Fx.dateText(dfPay));
+                tiPayAmt.text = "";
+                tiPayRef.text = "";
+                UiUtil.info("Payment recorded.");
+                afterChange();
+            }, model);
+        }
+
+        private function onRefundRequest():void {
+            Fx.act("billing.refundRequest", btnRefund, function():void {
+                var inv:Object = selectedInvoice();
+                BillingService.requestRefund(model.ctx, Number(inv.id), UiUtil.parseMoney(tiRefAmt.text, "Refund amount"),
+                    Fx.sel(cbRefMethod), tiRefReason.text);
+                tiRefAmt.text = "";
+                tiRefReason.text = "";
+                UiUtil.info("Refund request saved. The payments list shows whether it posted or is waiting for approval.");
+                afterChange();
+            }, model);
+        }
+
+        private function onVoid():void {
+            Fx.act("billing.void", btnVoid, function():void {
+                var inv:Object = selectedInvoice();
+                BillingService.voidInvoice(model.ctx, Number(inv.id), tiVoidReason.text);
+                tiVoidReason.text = "";
+                UiUtil.info("Invoice voided.");
+                afterChange();
+            }, model, null, "Void the selected invoice? This cannot be undone.");
+        }
+
+        /** The refund row chosen in the payments grid, which must be waiting for a decision by someone else. */
+        private function pendingRefund():Object {
+            var row:Object = dgPay.selectedItem;
+            if (row == null || UiUtil.str(row, "kind") != Const.KIND_REFUND || UiUtil.str(row, "status") != Const.PMT_PENDING) {
+                throw AppError.validation("Select a refund in the payments list that is waiting for approval.");
+            }
+            if (UiUtil.str(row, "requested_by") == model.session.username) {
+                throw AppError.state("Four-eyes rule: you requested this refund, so a different approver must decide it.");
+            }
+            return row;
+        }
+
+        private function onApprove():void {
+            Fx.act("billing.refundApprove", btnApprove, function():void {
+                BillingService.approveRefund(model.ctx, Number(pendingRefund().id));
+                UiUtil.info("Refund approved.");
+                afterChange();
+            }, model);
+        }
+
+        private function onReject():void {
+            Fx.act("billing.refundReject", btnReject, function():void {
+                BillingService.rejectRefund(model.ctx, Number(pendingRefund().id), tiRejReason.text);
+                tiRejReason.text = "";
+                UiUtil.info("Refund rejected.");
+                afterChange();
+            }, model);
+        }
+
+        private function onBalance():void {
+            Fx.act("billing.balance", btnBalance, function():void {
+                var b:Object = BillingService.balance(model.ctx, GridKit.id(tiBalPolicy.text, "Policy id"));
+                lblBalance.text = "Billed " + Money.fmt(Number(b.billedCents)) + "   Paid " + Money.fmt(Number(b.paidCents))
+                    + "   Outstanding " + Money.fmt(Number(b.outstandingCents));
+            }, model);
+        }
+
+        private function onComSearch():void {
+            Fx.act("billing.commissions", btnComSearch, function():void {
+                var rows:Array = BillingService.commissions(model.ctx, GridKit.id(tiComPolicy.text, "Policy id", false), tiComAgent.text);
+                dgCom.dataProvider = rows;
+                GridKit.showEmpty(lblComEmpty, rows.length);
+            }, model);
+        }
+
+        private function onComPay():void {
+            Fx.act("billing.commissionPay", btnComPay, function():void {
+                if (dgCom.selectedItem == null) {
+                    throw AppError.validation("Select a commission first.");
+                }
+                BillingService.payCommission(model.ctx, Number(dgCom.selectedItem.id));
+                UiUtil.info("Commission marked as paid.");
+                onComSearch();
+            }, model, null, "Mark the selected commission as paid?");
+        }
+
+        private function onAging():void {
+            Fx.act("billing.aging", btnAging, function():void {
+                var rows:Array = BillingService.agingReport(model.ctx);
+                GridKit.autoColumns(dgAging, rows);
+                dgAging.dataProvider = rows;
+                GridKit.showEmpty(lblAgingEmpty, rows.length);
+            }, model);
+        }
+    ]]></mx:Script>
+
+    <mx:Label id="lblDenied" text="Your role does not include billing access." visible="false" includeInLayout="false"/>
+    <mx:TabNavigator id="tabs" width="100%" height="100%">
+        <mx:VBox label="Invoices and payments" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Label text="Search"/>
+                <mx:TextInput id="tiSearch" width="170" tabIndex="1" enter="onSearch()"/>
+                <mx:Label text="Status"/>
+                <mx:ComboBox id="cbStatus" dataProvider="{statuses}" tabIndex="2"/>
+                <mx:Label text="Policy id"/>
+                <mx:TextInput id="tiPolicy" width="70" tabIndex="3" enter="onSearch()"/>
+                <mx:Button id="btnSearch" label="Search" tabIndex="4" click="onSearch()"/>
+                <mx:Spacer width="100%"/>
+                <mx:Label text="Balance for policy"/>
+                <mx:TextInput id="tiBalPolicy" width="70" tabIndex="5" enter="onBalance()"/>
+                <mx:Button id="btnBalance" label="Show" tabIndex="6" click="onBalance()"/>
+            </mx:HBox>
+            <mx:Label id="lblBalance" text="" fontWeight="bold"/>
+            <mx:DataGrid id="dgInv" width="100%" height="150" tabIndex="7" doubleClickEnabled="true" change="onInvSelect()" doubleClick="onInvOpen()">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="Invoice" dataField="invoice_no" width="110"/>
+                    <mx:DataGridColumn headerText="Policy" dataField="policy_id" width="60"/>
+                    <mx:DataGridColumn headerText="Customer" dataField="customer_id" width="70"/>
+                    <mx:DataGridColumn headerText="Inst." dataField="installment_no" width="45"/>
+                    <mx:DataGridColumn headerText="of" dataField="installments_total" width="40"/>
+                    <mx:DataGridColumn headerText="Due" dataField="due_date" width="90"/>
+                    <mx:DataGridColumn headerText="Amount" dataField="amount_cents" labelFunction="moneyCol" textAlign="right" width="100"/>
+                    <mx:DataGridColumn headerText="Paid" dataField="paid_cents" labelFunction="moneyCol" textAlign="right" width="100"/>
+                    <mx:DataGridColumn headerText="Status" dataField="status"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblInvEmpty" text="No records found." visible="false" includeInLayout="false"/>
+            <mx:Label id="lblSelected" text="No invoice selected." fontWeight="bold"/>
+            <mx:DataGrid id="dgPay" width="100%" height="110" tabIndex="8">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="Kind" dataField="kind" width="70"/>
+                    <mx:DataGridColumn headerText="Amount" dataField="amount_cents" labelFunction="moneyCol" textAlign="right" width="100"/>
+                    <mx:DataGridColumn headerText="Method" dataField="method" width="70"/>
+                    <mx:DataGridColumn headerText="Reference" dataField="reference"/>
+                    <mx:DataGridColumn headerText="Received" dataField="received_date" width="90"/>
+                    <mx:DataGridColumn headerText="Status" dataField="status" width="120"/>
+                    <mx:DataGridColumn headerText="Requested by" dataField="requested_by" width="100"/>
+                    <mx:DataGridColumn headerText="Approved by" dataField="approved_by" width="100"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblPayEmpty" text="No records found." visible="false" includeInLayout="false"/>
+            <mx:VBox id="boxWrite" width="100%" verticalGap="4">
+                <mx:HBox width="100%" verticalAlign="middle">
+                    <mx:Label text="Payment: amount" width="105"/>
+                    <mx:TextInput id="tiPayAmt" width="80" tabIndex="10" enter="onPay()"/>
+                    <mx:ComboBox id="cbPayMethod" dataProvider="{methods}" tabIndex="11"/>
+                    <mx:Label text="Reference"/>
+                    <mx:TextInput id="tiPayRef" width="130" tabIndex="12" enter="onPay()"/>
+                    <mx:Label text="Received"/>
+                    <mx:DateField id="dfPay" formatString="YYYY-MM-DD" tabIndex="13"/>
+                    <mx:Button id="btnPay" label="Record payment" tabIndex="14" click="onPay()"/>
+                </mx:HBox>
+                <mx:HBox width="100%" verticalAlign="middle">
+                    <mx:Label text="Refund: amount" width="105"/>
+                    <mx:TextInput id="tiRefAmt" width="80" tabIndex="15" enter="onRefundRequest()"/>
+                    <mx:ComboBox id="cbRefMethod" dataProvider="{methods}" tabIndex="16"/>
+                    <mx:Label text="Reason"/>
+                    <mx:TextInput id="tiRefReason" width="240" tabIndex="17" enter="onRefundRequest()"/>
+                    <mx:Button id="btnRefund" label="Request refund" tabIndex="18" click="onRefundRequest()"/>
+                </mx:HBox>
+                <mx:HBox width="100%" verticalAlign="middle">
+                    <mx:Label text="Void: reason" width="105"/>
+                    <mx:TextInput id="tiVoidReason" width="320" tabIndex="19"/>
+                    <mx:Button id="btnVoid" label="Void invoice" tabIndex="20" click="onVoid()"/>
+                </mx:HBox>
+            </mx:VBox>
+            <mx:HBox id="boxApprove" width="100%" verticalAlign="middle">
+                <mx:Label text="Pending refund (select it in the payments list):"/>
+                <mx:Button id="btnApprove" label="Approve refund" tabIndex="21" click="onApprove()"/>
+                <mx:Label text="Reject reason"/>
+                <mx:TextInput id="tiRejReason" width="240" tabIndex="22" enter="onReject()"/>
+                <mx:Button id="btnReject" label="Reject refund" tabIndex="23" click="onReject()"/>
+            </mx:HBox>
+        </mx:VBox>
+
+        <mx:VBox label="Commissions" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Label text="Policy id"/>
+                <mx:TextInput id="tiComPolicy" width="70" tabIndex="30" enter="onComSearch()"/>
+                <mx:Label text="Agent code"/>
+                <mx:TextInput id="tiComAgent" width="110" tabIndex="31" enter="onComSearch()"/>
+                <mx:Button id="btnComSearch" label="Search" tabIndex="32" click="onComSearch()"/>
+                <mx:Button id="btnComPay" label="Mark selected as paid" tabIndex="33" click="onComPay()"/>
+            </mx:HBox>
+            <mx:DataGrid id="dgCom" width="100%" height="320" tabIndex="34">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="Policy" dataField="policy_id" width="70"/>
+                    <mx:DataGridColumn headerText="Agent" dataField="agent_code" width="110"/>
+                    <mx:DataGridColumn headerText="Rate (bp)" dataField="rate_bp" width="80"/>
+                    <mx:DataGridColumn headerText="Amount" dataField="amount_cents" labelFunction="moneyCol" textAlign="right" width="110"/>
+                    <mx:DataGridColumn headerText="Status" dataField="status"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblComEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        </mx:VBox>
+
+        <mx:VBox label="Aging report" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Button id="btnAging" label="Run aging report" tabIndex="40" click="onAging()"/>
+                <mx:Label text="Outstanding amounts by days past due (0-30, 31-60, 61-90, 90+)."/>
+            </mx:HBox>
+            <mx:DataGrid id="dgAging" width="100%" height="200" tabIndex="41"/>
+            <mx:Label id="lblAgingEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        </mx:VBox>
+    </mx:TabNavigator>
+</mx:VBox>

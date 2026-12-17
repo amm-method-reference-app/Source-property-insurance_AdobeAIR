@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!--
+  AIR application descriptor for the demo. UNVERIFIED: written from memory and never validated against an AIR SDK.
+  The namespace URI and element names below (id, filename, name, version, initialWindow/content, width, height, minSize,
+  systemChrome, visible) should be checked against the descriptor schema of the AIR SDK version you install.
+  No network permissions are requested; the application only uses local files (SQLite database and documents folder).
+-->
+<application xmlns="http://ns.adobe.com/air/application/2.0">
+    <id>com.example.pi.demo</id>
+    <filename>PropertyInsuranceDemo</filename>
+    <name>Property Insurance Demo (synthetic, not for production)</name>
+    <description>Synthetic demonstration application. Contains no real customer data.</description>
+    <version>0.1.0</version>
+    <initialWindow>
+        <content>PiApp.swf</content>
+        <title>Property Insurance Demo</title>
+        <systemChrome>standard</systemChrome>
+        <transparent>false</transparent>
+        <visible>true</visible>
+        <minimizable>true</minimizable>
+        <maximizable>true</maximizable>
+        <resizable>true</resizable>
+        <width>1024</width>
+        <height>768</height>
+        <minSize>1024 700</minSize>
+    </initialWindow>
+</application>

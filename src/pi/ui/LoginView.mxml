@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Constructs written from memory that may differ by SDK version: [Event] metadata for a custom event used as an MXML attribute,
+  TextInput displayAsPassword, FlexEvent.ENTER, setFocus().
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" horizontalAlign="center" verticalAlign="middle" verticalGap="10">
+    <mx:Metadata>
+        [Event(name="loggedIn", type="flash.events.Event")]
+    </mx:Metadata>
+    <mx:Script><![CDATA[
+        import flash.events.Event;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.ui.Fx;
+
+        public var model:AppModel;
+
+        /** Clears the password box and shows an optional notice (for example the idle sign-out message). */
+        public function reset(notice:String):void {
+            notice_.text = notice;
+            txtPassword.text = "";
+            txtUser.setFocus();
+        }
+
+        private function doLogin():void {
+            Fx.act("login.signIn", btnLogin, function():void {
+                try {
+                    model.signIn(txtUser.text, txtPassword.text);
+                } catch (e:AppError) {
+                    txtPassword.text = "";
+                    throw e;
+                }
+                txtPassword.text = "";
+                notice_.text = "";
+                dispatchEvent(new Event("loggedIn"));
+            }, model);
+        }
+    ]]></mx:Script>
+
+    <mx:Label text="Property Insurance Desktop" fontSize="18" fontWeight="bold"/>
+    <mx:Label text="Synthetic, non-production sample" fontSize="11"/>
+    <mx:Form>
+        <mx:FormItem label="User name">
+            <mx:TextInput id="txtUser" width="220" tabIndex="1" maxChars="32" enter="doLogin()"/>
+        </mx:FormItem>
+        <mx:FormItem label="Password">
+            <mx:TextInput id="txtPassword" width="220" tabIndex="2" displayAsPassword="true" maxChars="128" enter="doLogin()"/>
+        </mx:FormItem>
+    </mx:Form>
+    <mx:Button id="btnLogin" label="Sign in" tabIndex="3" click="doLogin()"/>
+    <mx:Text id="notice_" width="420" textAlign="center" color="#B00020"/>
+</mx:VBox>

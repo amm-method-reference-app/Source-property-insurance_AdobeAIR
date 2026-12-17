@@ -1,0 +1,347 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Not compiled or run. Constructs written from memory that may differ by SDK version: DataGrid editable="true" with per-column
+  editable="false", DataGridColumn.labelFunction (item, column), ComboBox labelFunction (item), ComboBox change event,
+  TabNavigator selectedIndex, DateField formatString="YYYY-MM-DD", FieldDialog (pi.ui) pop-ups, [Bindable] on private vars.
+  Rows from PolicyService.search/get are assumed to carry the policy table columns (sql/schema.sql); a customer name is shown
+  only when the row also has customer_name / org_name / first_name+last_name, otherwise "Customer #id".
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" paddingLeft="8" paddingRight="8" paddingTop="8" paddingBottom="8" verticalGap="6">
+    <mx:Script><![CDATA[
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.Const;
+        import pi.core.DateUtil;
+        import pi.core.Money;
+        import pi.security.Permission;
+        import pi.service.CustomerService;
+        import pi.service.PolicyService;
+        import pi.service.PropertyService;
+        import pi.service.RatingService;
+        import pi.ui.CoverageRows;
+        import pi.ui.Fx;
+
+        public var model:AppModel;
+
+        [Bindable] private var statusOpts:Array = Fx.withAny(Const.POLICY_STATUSES);
+        [Bindable] private var termOpts:Array = ["6", "12", "24"];
+        [Bindable] private var policies:Array = [];
+        [Bindable] private var covRows:Array = [];
+        [Bindable] private var quoteRows:Array = [];
+        [Bindable] private var custList:Array = [];
+        [Bindable] private var propList:Array = [];
+        [Bindable] private var summary:String = "Select a policy to see details.";
+        [Bindable] private var worksheetText:String = "";
+        [Bindable] private var quoteSheetText:String = "";
+        private var current:Object = null;
+
+        public function refresh():void {
+            doSearch();
+        }
+
+        private function has(permission:String):Boolean {
+            return model != null && model.can(permission);
+        }
+
+        private function curStatus():String {
+            return current == null ? "" : String(current.status);
+        }
+
+        private function updateButtons():void {
+            var st:String = curStatus();
+            var w:Boolean = has(Permission.POLICY_WRITE) && current != null;
+            btnSubmit.enabled = w && st == Const.POL_QUOTE;
+            btnRequote.enabled = w && st == Const.POL_QUOTE;
+            btnBind.enabled = has(Permission.POLICY_BIND) && current != null && st == Const.POL_QUOTE;
+            btnEndorse.enabled = w && (st == Const.POL_ACTIVE || st == Const.POL_BOUND);
+            btnCancel.enabled = w && (st == Const.POL_ACTIVE || st == Const.POL_BOUND);
+            btnReinstate.enabled = w && st == Const.POL_CANCELLED;
+            btnRenew.enabled = w && st == Const.POL_ACTIVE;
+            btnPreview.enabled = has(Permission.POLICY_READ) && current != null;
+            btnQuoteCreate.enabled = has(Permission.POLICY_WRITE);
+        }
+
+        private function doSearch():void {
+            Fx.act("policies.search", btnSearch, function():void {
+                policies = PolicyService.search(model.ctx, txtSearch.text, Fx.sel(cbStatus));
+                Fx.showEmpty(lblEmpty, policies.length);
+                if (current != null) {
+                    grid.selectedIndex = Fx.indexOfId(policies, Number(current.id));
+                    if (grid.selectedIndex < 0) {
+                        clearDetail();
+                    }
+                }
+            }, model, updateButtons);
+        }
+
+        private function clearDetail():void {
+            current = null;
+            covRows = [];
+            summary = "Select a policy to see details.";
+            worksheetText = "";
+        }
+
+        private function loadDetail():void {
+            var sel:Object = grid.selectedItem;
+            if (sel == null) {
+                clearDetail();
+                updateButtons();
+                return;
+            }
+            showPolicy(Number(sel.id));
+        }
+
+        private function showPolicy(id:Number):void {
+            Fx.act("policies.detail", null, function():void {
+                var p:Object = PolicyService.get(model.ctx, id);
+                covRows = CoverageRows.merge(PolicyService.coverages(model.ctx, id));
+                current = p;
+                worksheetText = "";
+                summary = p.policy_no + "  " + p.status + "  " + Fx.custName(p) + "  " + p.effective_date + " to " + p.expiration_date
+                    + " (" + p.term_months + " months)  Premium " + Money.fmt(Number(p.premium_cents)) + "  TIV " + Money.fmt(Number(p.tiv_cents))
+                    + "  Endorsements " + p.endorsement_no
+                    + (p.cancel_date != null ? "  Cancelled " + p.cancel_date + ": " + UiUtil.str(p, "cancel_reason") : "");
+            }, model, updateButtons);
+        }
+
+        /** Reloads the list and re-selects the policy (used after every action that changes it). */
+        private function reloadSelect(id:Number):void {
+            doSearch();
+            grid.selectedIndex = Fx.indexOfId(policies, id);
+            showPolicy(id);
+        }
+
+        private function worksheetSummary(ws:Object):String {
+            return "Premium " + Money.fmt(Number(ws.premiumCents)) + "   TIV " + Money.fmt(Number(ws.tivCents)) + "   Deductible "
+                + Money.fmt(Number(ws.deductibleCents)) + "   Risk " + ws.riskScore + " (" + ws.riskTier + ")";
+        }
+
+        // ---- actions on the selected policy ----
+
+        private function previewCurrent():void {
+            var prop:Number = Number(current.property_id);
+            var term:int = int(current.term_months);
+            Fx.act("policies.preview", btnPreview, function():void {
+                var ws:Object = RatingService.worksheet(model.db, PropertyService.get(model.ctx, prop), CoverageRows.toCoverages(covRows), term);
+                covRows = CoverageRows.applyWorksheet(covRows, ws).concat();
+                worksheetText = worksheetSummary(ws);
+            }, model, updateButtons);
+        }
+
+        private function requote():void {
+            var id:Number = Number(current.id);
+            Fx.act("policies.requote", btnRequote, function():void {
+                PolicyService.requote(model.ctx, id, CoverageRows.toCoverages(covRows));
+                reloadSelect(id);
+            }, model, updateButtons);
+        }
+
+        private function submitPolicy():void {
+            var id:Number = Number(current.id);
+            Fx.act("policies.submit", btnSubmit, function():void {
+                var result:String = PolicyService.submit(model.ctx, id);
+                reloadSelect(id);
+                UiUtil.info("Status is now " + result + ".", "Submitted");
+            }, model, updateButtons, "Submit this quote for underwriting checks?");
+        }
+
+        private function bindPolicy():void {
+            var id:Number = Number(current.id);
+            Fx.ask("Bind policy", [Fx.field("installments", "Installments", "text", "1")], function(v:Object):* {
+                PolicyService.bind(model.ctx, id, int(Fx.num(v.installments)));
+                reloadSelect(id);
+                return true;
+            }, model, "policies.bind");
+        }
+
+        private function endorse():void {
+            var id:Number = Number(current.id);
+            Fx.ask("Endorse policy (uses the coverage grid values)", [Fx.field("date", "Endorsement effective date", "date", DateUtil.today())],
+                function(v:Object):* {
+                    PolicyService.endorse(model.ctx, id, CoverageRows.toCoverages(covRows), v.date);
+                    reloadSelect(id);
+                    return true;
+                }, model, "policies.endorse");
+        }
+
+        private function cancelPolicy():void {
+            var id:Number = Number(current.id);
+            Fx.ask("Cancel policy", [Fx.field("date", "Cancellation date", "date", DateUtil.today()), Fx.field("reason", "Reason", "area")],
+                function(v:Object):* {
+                    PolicyService.cancel(model.ctx, id, v.date, v.reason);
+                    reloadSelect(id);
+                    return true;
+                }, model, "policies.cancel");
+        }
+
+        private function reinstate():void {
+            var id:Number = Number(current.id);
+            Fx.act("policies.reinstate", btnReinstate, function():void {
+                PolicyService.reinstate(model.ctx, id);
+                reloadSelect(id);
+            }, model, updateButtons, "Reinstate this policy?");
+        }
+
+        private function renew():void {
+            var id:Number = Number(current.id);
+            Fx.act("policies.renew", btnRenew, function():void {
+                var newId:Number = PolicyService.renew(model.ctx, id);
+                reloadSelect(newId);
+                UiUtil.info("A renewal quote was created.", "Renewed");
+            }, model, updateButtons, "Create a renewal quote for this policy?");
+        }
+
+        // ---- new quote ----
+
+        private function custLabel(item:Object):String {
+            return item.ref + "  " + Fx.custName(item);
+        }
+
+        private function propLabel(item:Object):String {
+            return item.address1 + ", " + item.city + " " + item.state + " (replacement " + Money.fmt(Number(item.replacement_cents)) + ")";
+        }
+
+        private function findCustomers():void {
+            Fx.act("policies.findCustomer", btnFindCust, function():void {
+                custList = CustomerService.search(model.ctx, txtCustSearch.text, "", Const.CUST_ACTIVE);
+                cbCust.validateNow();
+                cbCust.selectedIndex = custList.length > 0 ? 0 : -1;
+                loadProperties();
+            }, model);
+        }
+
+        private function custChanged():void {
+            Fx.act("policies.loadProperties", null, loadProperties, model);
+        }
+
+        private function loadProperties():void {
+            var c:Object = cbCust.selectedItem;
+            propList = (c == null) ? [] : PropertyService.listForCustomer(model.ctx, Number(c.id));
+            cbProp.validateNow();
+            cbProp.selectedIndex = propList.length > 0 ? 0 : -1;
+            propChosen();
+        }
+
+        private function propChosen():void {
+            var p:Object = cbProp.selectedItem;
+            quoteRows = (p == null) ? [] : CoverageRows.forProperty(p);
+            quoteSheetText = "";
+        }
+
+        private function previewQuote():void {
+            var p:Object = cbProp.selectedItem;
+            if (p == null) {
+                UiUtil.info("Find a customer and choose a property first.", "Preview");
+                return;
+            }
+            Fx.act("policies.quotePreview", btnQuotePreview, function():void {
+                var ws:Object = RatingService.worksheet(model.db, p, CoverageRows.toCoverages(quoteRows), int(cbTerm.selectedItem));
+                quoteRows = CoverageRows.applyWorksheet(quoteRows, ws).concat();
+                quoteSheetText = worksheetSummary(ws);
+            }, model);
+        }
+
+        private function createQuote():void {
+            var p:Object = cbProp.selectedItem;
+            if (p == null) {
+                UiUtil.info("Find a customer and choose a property first.", "New quote");
+                return;
+            }
+            Fx.act("policies.createQuote", btnQuoteCreate, function():void {
+                var id:Number = PolicyService.createQuote(model.ctx, Number(p.id), Fx.dateText(dfEffective), int(cbTerm.selectedItem),
+                    CoverageRows.toCoverages(quoteRows), txtAgent.text);
+                tabs.selectedIndex = 0;
+                reloadSelect(id);
+            }, model, updateButtons);
+        }
+    ]]></mx:Script>
+
+    <mx:HBox width="100%" verticalAlign="bottom">
+        <mx:FormItem label="Search" direction="vertical">
+            <mx:TextInput id="txtSearch" width="240" tabIndex="1" maxChars="80" enter="doSearch()"/>
+        </mx:FormItem>
+        <mx:FormItem label="Status" direction="vertical">
+            <mx:ComboBox id="cbStatus" dataProvider="{statusOpts}" tabIndex="2"/>
+        </mx:FormItem>
+        <mx:Button id="btnSearch" label="Search" tabIndex="3" click="doSearch()"/>
+    </mx:HBox>
+
+    <mx:DataGrid id="grid" dataProvider="{policies}" width="100%" height="150" tabIndex="4" doubleClickEnabled="true"
+        change="loadDetail()" doubleClick="loadDetail()">
+        <mx:columns>
+            <mx:DataGridColumn dataField="policy_no" headerText="Policy" width="110"/>
+            <mx:DataGridColumn headerText="Customer" labelFunction="Fx.custCol"/>
+            <mx:DataGridColumn dataField="status" headerText="Status" width="80"/>
+            <mx:DataGridColumn dataField="effective_date" headerText="Effective" width="90"/>
+            <mx:DataGridColumn dataField="expiration_date" headerText="Expires" width="90"/>
+            <mx:DataGridColumn dataField="premium_cents" headerText="Premium" width="100" textAlign="right" labelFunction="Fx.moneyCol"/>
+            <mx:DataGridColumn dataField="tiv_cents" headerText="TIV" width="110" textAlign="right" labelFunction="Fx.moneyCol"/>
+        </mx:columns>
+    </mx:DataGrid>
+    <mx:Label id="lblEmpty" text="No records found." visible="false" includeInLayout="false"/>
+
+    <mx:Text id="lblSummary" text="{summary}" width="100%" fontWeight="bold"/>
+    <mx:HBox width="100%">
+        <mx:Button id="btnSubmit" label="Submit" tabIndex="5" enabled="false" click="submitPolicy()"/>
+        <mx:Button id="btnBind" label="Bind..." tabIndex="6" enabled="false" click="bindPolicy()"/>
+        <mx:Button id="btnEndorse" label="Endorse..." tabIndex="7" enabled="false" click="endorse()"/>
+        <mx:Button id="btnCancel" label="Cancel policy..." tabIndex="8" enabled="false" click="cancelPolicy()"/>
+        <mx:Button id="btnReinstate" label="Reinstate" tabIndex="9" enabled="false" click="reinstate()"/>
+        <mx:Button id="btnRenew" label="Renew" tabIndex="10" enabled="false" click="renew()"/>
+    </mx:HBox>
+
+    <mx:TabNavigator id="tabs" width="100%" height="100%" tabIndex="11" creationPolicy="all">
+        <mx:VBox label="Coverages" width="100%" height="100%">
+            <mx:Label text="Limits and deductibles are editable; enter amounts like 250,000.00. A blank limit removes the coverage."/>
+            <mx:DataGrid id="covGrid" dataProvider="{covRows}" width="100%" height="100%" editable="true">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="code" headerText="Coverage" editable="false" width="160"/>
+                    <mx:DataGridColumn dataField="limitText" headerText="Limit" editable="true" textAlign="right"/>
+                    <mx:DataGridColumn dataField="dedText" headerText="Deductible" editable="true" textAlign="right"/>
+                    <mx:DataGridColumn dataField="premium_cents" headerText="Premium" editable="false" textAlign="right" labelFunction="Fx.moneyCol"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Button id="btnPreview" label="Preview premium" enabled="false" click="previewCurrent()"/>
+                <mx:Button id="btnRequote" label="Save as requote" enabled="false" click="requote()"/>
+                <mx:Label text="{worksheetText}"/>
+            </mx:HBox>
+        </mx:VBox>
+        <mx:VBox label="New quote" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="bottom">
+                <mx:FormItem label="Customer search" direction="vertical">
+                    <mx:TextInput id="txtCustSearch" width="150" maxChars="80" enter="findCustomers()"/>
+                </mx:FormItem>
+                <mx:Button id="btnFindCust" label="Find" click="findCustomers()"/>
+                <mx:FormItem label="Customer" direction="vertical">
+                    <mx:ComboBox id="cbCust" dataProvider="{custList}" labelFunction="custLabel" width="230" change="custChanged()"/>
+                </mx:FormItem>
+                <mx:FormItem label="Property" direction="vertical">
+                    <mx:ComboBox id="cbProp" dataProvider="{propList}" labelFunction="propLabel" width="300" change="propChosen()"/>
+                </mx:FormItem>
+            </mx:HBox>
+            <mx:HBox width="100%" verticalAlign="bottom">
+                <mx:FormItem label="Effective date" direction="vertical">
+                    <mx:DateField id="dfEffective" formatString="YYYY-MM-DD" editable="true" creationComplete="Fx.setDate(dfEffective, DateUtil.today())"/>
+                </mx:FormItem>
+                <mx:FormItem label="Term (months)" direction="vertical">
+                    <mx:ComboBox id="cbTerm" dataProvider="{termOpts}" selectedIndex="1"/>
+                </mx:FormItem>
+                <mx:FormItem label="Agent code" direction="vertical">
+                    <mx:TextInput id="txtAgent" width="100" maxChars="20"/>
+                </mx:FormItem>
+                <mx:Button id="btnQuotePreview" label="Preview premium" click="previewQuote()"/>
+                <mx:Button id="btnQuoteCreate" label="Create quote" click="createQuote()"/>
+            </mx:HBox>
+            <mx:DataGrid id="quoteGrid" dataProvider="{quoteRows}" width="100%" height="100%" editable="true">
+                <mx:columns>
+                    <mx:DataGridColumn dataField="code" headerText="Coverage" editable="false" width="160"/>
+                    <mx:DataGridColumn dataField="limitText" headerText="Limit" editable="true" textAlign="right"/>
+                    <mx:DataGridColumn dataField="dedText" headerText="Deductible" editable="true" textAlign="right"/>
+                    <mx:DataGridColumn dataField="premium_cents" headerText="Premium" editable="false" textAlign="right" labelFunction="Fx.moneyCol"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label text="{quoteSheetText}"/>
+        </mx:VBox>
+    </mx:TabNavigator>
+</mx:VBox>

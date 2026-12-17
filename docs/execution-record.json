@@ -1,0 +1,11 @@
+{
+  "note": "Only local Node commands ran. No ActionScript, MXML or SQL was compiled, loaded or executed. Results copied from the console on 2026-12-16 after the last source edit.",
+  "runs": [
+    { "command": "node tools/gen_schema_as.js", "result": "PASS: generated SchemaSql.as from sql/schema.sql (25 tables, 51 statements). This only checks the text of the schema file; no SQLite engine parsed it." },
+    { "command": "node tools/gen_crypto_vectors.js", "result": "Printed SHA-256, HMAC-SHA-256 and PBKDF2 known-answer vectors from Node's built-in crypto and wrote no files. The ActionScript implementations were NOT run against them." },
+    { "command": "node tools/static_check.js --out docs/static-check.json", "result": "Heuristic cross-reference check after the last source edit: 87 .as files, 17 .mxml files, 25 tables, 0 errors and 0 warnings. Not a compiler." },
+    { "command": "node tools/count_loc.js --out docs/loc-measurement.json", "result": "Measured after the last source edit: application 7,483 code lines, test 4,995 code lines, total source 12,478 code lines; 402 test declarations; 17 MXML files. Above the 8,500-11,500 reference range." },
+    { "command": "node tools/build_pages.js", "result": "Wrote docs/project-summary.html and docs/token-usage-and-time.html from the records above." },
+    { "command": "node tools/check_html.js", "result": "Tags balanced and relative links resolve in both pages (8 and 1 links checked)." }
+  ]
+}

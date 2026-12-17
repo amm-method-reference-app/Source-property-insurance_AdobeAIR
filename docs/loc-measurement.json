@@ -1,0 +1,874 @@
+{
+  "measuredAt": "2026-12-16T12:16:38.979Z",
+  "method": "tools/count_loc.js",
+  "totals": {
+    "app": {
+      "files": 60,
+      "physical": 8854,
+      "code": 7483
+    },
+    "test": {
+      "files": 43,
+      "physical": 5901,
+      "code": 4995
+    },
+    "markup": {
+      "files": 18,
+      "physical": 1169,
+      "code": 1025
+    },
+    "sql": {
+      "files": 1,
+      "physical": 343,
+      "code": 314
+    },
+    "generated": {
+      "files": 1,
+      "physical": 58,
+      "code": 57
+    },
+    "tooling": {
+      "files": 8,
+      "physical": 1120,
+      "code": 955
+    },
+    "source": {
+      "files": 103,
+      "physical": 14755,
+      "code": 12478
+    }
+  },
+  "testDeclarations": 402,
+  "mxmlFiles": 17,
+  "files": [
+    {
+      "file": "src/pi/app/AppModel.as",
+      "kind": "app",
+      "physical": 98,
+      "code": 78
+    },
+    {
+      "file": "src/pi/app/UiUtil.as",
+      "kind": "app",
+      "physical": 86,
+      "code": 66
+    },
+    {
+      "file": "src/pi/core/AppError.as",
+      "kind": "app",
+      "physical": 38,
+      "code": 28
+    },
+    {
+      "file": "src/pi/core/Audit.as",
+      "kind": "app",
+      "physical": 60,
+      "code": 51
+    },
+    {
+      "file": "src/pi/core/Clock.as",
+      "kind": "app",
+      "physical": 30,
+      "code": 22
+    },
+    {
+      "file": "src/pi/core/Config.as",
+      "kind": "app",
+      "physical": 103,
+      "code": 89
+    },
+    {
+      "file": "src/pi/core/Const.as",
+      "kind": "app",
+      "physical": 120,
+      "code": 96
+    },
+    {
+      "file": "src/pi/core/Csv.as",
+      "kind": "app",
+      "physical": 43,
+      "code": 36
+    },
+    {
+      "file": "src/pi/core/DateUtil.as",
+      "kind": "app",
+      "physical": 131,
+      "code": 109
+    },
+    {
+      "file": "src/pi/core/Log.as",
+      "kind": "app",
+      "physical": 31,
+      "code": 26
+    },
+    {
+      "file": "src/pi/core/Money.as",
+      "kind": "app",
+      "physical": 85,
+      "code": 69
+    },
+    {
+      "file": "src/pi/core/Ref.as",
+      "kind": "app",
+      "physical": 33,
+      "code": 26
+    },
+    {
+      "file": "src/pi/core/Validate.as",
+      "kind": "app",
+      "physical": 118,
+      "code": 100
+    },
+    {
+      "file": "src/pi/db/Database.as",
+      "kind": "app",
+      "physical": 181,
+      "code": 144
+    },
+    {
+      "file": "src/pi/db/Schema.as",
+      "kind": "app",
+      "physical": 46,
+      "code": 38
+    },
+    {
+      "file": "src/pi/db/SchemaSql.as",
+      "kind": "generated",
+      "physical": 58,
+      "code": 57
+    },
+    {
+      "file": "src/pi/job/JobRunner.as",
+      "kind": "app",
+      "physical": 107,
+      "code": 88
+    },
+    {
+      "file": "src/pi/job/JobScheduler.as",
+      "kind": "app",
+      "physical": 76,
+      "code": 57
+    },
+    {
+      "file": "src/pi/security/AuthService.as",
+      "kind": "app",
+      "physical": 207,
+      "code": 183
+    },
+    {
+      "file": "src/pi/security/Context.as",
+      "kind": "app",
+      "physical": 55,
+      "code": 42
+    },
+    {
+      "file": "src/pi/security/PasswordHasher.as",
+      "kind": "app",
+      "physical": 60,
+      "code": 47
+    },
+    {
+      "file": "src/pi/security/Permission.as",
+      "kind": "app",
+      "physical": 80,
+      "code": 73
+    },
+    {
+      "file": "src/pi/security/Session.as",
+      "kind": "app",
+      "physical": 48,
+      "code": 39
+    },
+    {
+      "file": "src/pi/security/Sha256.as",
+      "kind": "app",
+      "physical": 148,
+      "code": 132
+    },
+    {
+      "file": "src/pi/service/AdminService.as",
+      "kind": "app",
+      "physical": 105,
+      "code": 87
+    },
+    {
+      "file": "src/pi/service/BillingService.as",
+      "kind": "app",
+      "physical": 542,
+      "code": 459
+    },
+    {
+      "file": "src/pi/service/ClaimService.as",
+      "kind": "app",
+      "physical": 572,
+      "code": 483
+    },
+    {
+      "file": "src/pi/service/CustomerService.as",
+      "kind": "app",
+      "physical": 241,
+      "code": 213
+    },
+    {
+      "file": "src/pi/service/DocumentService.as",
+      "kind": "app",
+      "physical": 226,
+      "code": 199
+    },
+    {
+      "file": "src/pi/service/FraudService.as",
+      "kind": "app",
+      "physical": 127,
+      "code": 101
+    },
+    {
+      "file": "src/pi/service/PolicyService.as",
+      "kind": "app",
+      "physical": 495,
+      "code": 409
+    },
+    {
+      "file": "src/pi/service/PropertyService.as",
+      "kind": "app",
+      "physical": 124,
+      "code": 109
+    },
+    {
+      "file": "src/pi/service/RatingService.as",
+      "kind": "app",
+      "physical": 291,
+      "code": 238
+    },
+    {
+      "file": "src/pi/service/ReinsuranceService.as",
+      "kind": "app",
+      "physical": 144,
+      "code": 120
+    },
+    {
+      "file": "src/pi/service/ReportService.as",
+      "kind": "app",
+      "physical": 293,
+      "code": 254
+    },
+    {
+      "file": "src/pi/service/SeedData.as",
+      "kind": "app",
+      "physical": 33,
+      "code": 24
+    },
+    {
+      "file": "src/pi/service/SeedRandom.as",
+      "kind": "app",
+      "physical": 54,
+      "code": 37
+    },
+    {
+      "file": "src/pi/service/SeedService.as",
+      "kind": "app",
+      "physical": 412,
+      "code": 363
+    },
+    {
+      "file": "src/pi/service/TaskService.as",
+      "kind": "app",
+      "physical": 190,
+      "code": 163
+    },
+    {
+      "file": "src/pi/service/TemplateService.as",
+      "kind": "app",
+      "physical": 131,
+      "code": 106
+    },
+    {
+      "file": "src/pi/service/UnderwritingService.as",
+      "kind": "app",
+      "physical": 154,
+      "code": 131
+    },
+    {
+      "file": "src/pi/test/AdminTest.as",
+      "kind": "test",
+      "physical": 178,
+      "code": 151,
+      "testDeclarations": 11
+    },
+    {
+      "file": "src/pi/test/AllSuites.as",
+      "kind": "test",
+      "physical": 8,
+      "code": 7,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/BillingFixture.as",
+      "kind": "test",
+      "physical": 60,
+      "code": 47,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/BillingTest.as",
+      "kind": "test",
+      "physical": 222,
+      "code": 197,
+      "testDeclarations": 17
+    },
+    {
+      "file": "src/pi/test/ClaimFixture.as",
+      "kind": "test",
+      "physical": 78,
+      "code": 61,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/ClaimJobTest.as",
+      "kind": "test",
+      "physical": 149,
+      "code": 126,
+      "testDeclarations": 10
+    },
+    {
+      "file": "src/pi/test/ClaimPaymentTest.as",
+      "kind": "test",
+      "physical": 269,
+      "code": 239,
+      "testDeclarations": 17
+    },
+    {
+      "file": "src/pi/test/ClaimRecoveryTest.as",
+      "kind": "test",
+      "physical": 117,
+      "code": 101,
+      "testDeclarations": 9
+    },
+    {
+      "file": "src/pi/test/ClaimTest.as",
+      "kind": "test",
+      "physical": 217,
+      "code": 195,
+      "testDeclarations": 13
+    },
+    {
+      "file": "src/pi/test/ClaimWorkflowTest.as",
+      "kind": "test",
+      "physical": 203,
+      "code": 181,
+      "testDeclarations": 11
+    },
+    {
+      "file": "src/pi/test/CommissionTest.as",
+      "kind": "test",
+      "physical": 168,
+      "code": 146,
+      "testDeclarations": 14
+    },
+    {
+      "file": "src/pi/test/CoreTest.as",
+      "kind": "test",
+      "physical": 276,
+      "code": 228,
+      "testDeclarations": 29
+    },
+    {
+      "file": "src/pi/test/CryptoTest.as",
+      "kind": "test",
+      "physical": 170,
+      "code": 123,
+      "testDeclarations": 20
+    },
+    {
+      "file": "src/pi/test/CustomerTest.as",
+      "kind": "test",
+      "physical": 171,
+      "code": 140,
+      "testDeclarations": 14
+    },
+    {
+      "file": "src/pi/test/DocumentTest.as",
+      "kind": "test",
+      "physical": 169,
+      "code": 147,
+      "testDeclarations": 10
+    },
+    {
+      "file": "src/pi/test/FraudTest.as",
+      "kind": "test",
+      "physical": 191,
+      "code": 161,
+      "testDeclarations": 17
+    },
+    {
+      "file": "src/pi/test/InstallmentTest.as",
+      "kind": "test",
+      "physical": 135,
+      "code": 115,
+      "testDeclarations": 10
+    },
+    {
+      "file": "src/pi/test/JobTest.as",
+      "kind": "test",
+      "physical": 180,
+      "code": 149,
+      "testDeclarations": 14
+    },
+    {
+      "file": "src/pi/test/OverdueTest.as",
+      "kind": "test",
+      "physical": 139,
+      "code": 119,
+      "testDeclarations": 8
+    },
+    {
+      "file": "src/pi/test/PolicyLifecycleTest.as",
+      "kind": "test",
+      "physical": 406,
+      "code": 345,
+      "testDeclarations": 30
+    },
+    {
+      "file": "src/pi/test/PolicyTest.as",
+      "kind": "test",
+      "physical": 201,
+      "code": 171,
+      "testDeclarations": 13
+    },
+    {
+      "file": "src/pi/test/PremiumChangeTest.as",
+      "kind": "test",
+      "physical": 144,
+      "code": 118,
+      "testDeclarations": 9
+    },
+    {
+      "file": "src/pi/test/PropertyTest.as",
+      "kind": "test",
+      "physical": 144,
+      "code": 122,
+      "testDeclarations": 11
+    },
+    {
+      "file": "src/pi/test/RatingTest.as",
+      "kind": "test",
+      "physical": 180,
+      "code": 137,
+      "testDeclarations": 17
+    },
+    {
+      "file": "src/pi/test/RefundTest.as",
+      "kind": "test",
+      "physical": 190,
+      "code": 162,
+      "testDeclarations": 14
+    },
+    {
+      "file": "src/pi/test/ReinsuranceTest.as",
+      "kind": "test",
+      "physical": 261,
+      "code": 221,
+      "testDeclarations": 19
+    },
+    {
+      "file": "src/pi/test/ReportTest.as",
+      "kind": "test",
+      "physical": 142,
+      "code": 124,
+      "testDeclarations": 8
+    },
+    {
+      "file": "src/pi/test/SecurityTest.as",
+      "kind": "test",
+      "physical": 247,
+      "code": 213,
+      "testDeclarations": 16
+    },
+    {
+      "file": "src/pi/test/SeedTest.as",
+      "kind": "test",
+      "physical": 141,
+      "code": 119,
+      "testDeclarations": 9
+    },
+    {
+      "file": "src/pi/test/SuitesA.as",
+      "kind": "test",
+      "physical": 8,
+      "code": 7,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/SuitesA2.as",
+      "kind": "test",
+      "physical": 11,
+      "code": 7,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/SuitesB.as",
+      "kind": "test",
+      "physical": 8,
+      "code": 7,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/SuitesC.as",
+      "kind": "test",
+      "physical": 16,
+      "code": 15,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/SuitesD1.as",
+      "kind": "test",
+      "physical": 8,
+      "code": 7,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/SuitesD2.as",
+      "kind": "test",
+      "physical": 8,
+      "code": 7,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/SuitesF.as",
+      "kind": "test",
+      "physical": 8,
+      "code": 7,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/TaskTest.as",
+      "kind": "test",
+      "physical": 150,
+      "code": 132,
+      "testDeclarations": 9
+    },
+    {
+      "file": "src/pi/test/TestCase.as",
+      "kind": "test",
+      "physical": 80,
+      "code": 62,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/TestFailure.as",
+      "kind": "test",
+      "physical": 9,
+      "code": 8,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/TestMain.as",
+      "kind": "test",
+      "physical": 15,
+      "code": 10,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/TestRunner.as",
+      "kind": "test",
+      "physical": 53,
+      "code": 47,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/TestSupport.as",
+      "kind": "test",
+      "physical": 58,
+      "code": 46,
+      "testDeclarations": 0
+    },
+    {
+      "file": "src/pi/test/UnderwritingTest.as",
+      "kind": "test",
+      "physical": 313,
+      "code": 268,
+      "testDeclarations": 23
+    },
+    {
+      "file": "src/pi/ui/CoverageRows.as",
+      "kind": "app",
+      "physical": 69,
+      "code": 56
+    },
+    {
+      "file": "src/pi/ui/Fx.as",
+      "kind": "app",
+      "physical": 200,
+      "code": 146
+    },
+    {
+      "file": "src/pi/ui/GridKit.as",
+      "kind": "app",
+      "physical": 143,
+      "code": 113
+    },
+    {
+      "file": "src/pi/ui/AdminView.mxml (script)",
+      "kind": "app",
+      "physical": 171,
+      "code": 146
+    },
+    {
+      "file": "src/pi/ui/AdminView.mxml (markup)",
+      "kind": "markup",
+      "physical": 147,
+      "code": 134
+    },
+    {
+      "file": "src/pi/ui/BillingView.mxml (script)",
+      "kind": "app",
+      "physical": 194,
+      "code": 170
+    },
+    {
+      "file": "src/pi/ui/BillingView.mxml (markup)",
+      "kind": "markup",
+      "physical": 121,
+      "code": 112
+    },
+    {
+      "file": "src/pi/ui/ChangePasswordView.mxml (script)",
+      "kind": "app",
+      "physical": 29,
+      "code": 23
+    },
+    {
+      "file": "src/pi/ui/ChangePasswordView.mxml (markup)",
+      "kind": "markup",
+      "physical": 32,
+      "code": 27
+    },
+    {
+      "file": "src/pi/ui/ClaimsView.mxml (script)",
+      "kind": "app",
+      "physical": 300,
+      "code": 260
+    },
+    {
+      "file": "src/pi/ui/ClaimsView.mxml (markup)",
+      "kind": "markup",
+      "physical": 121,
+      "code": 109
+    },
+    {
+      "file": "src/pi/ui/CustomersView.mxml (script)",
+      "kind": "app",
+      "physical": 215,
+      "code": 190
+    },
+    {
+      "file": "src/pi/ui/CustomersView.mxml (markup)",
+      "kind": "markup",
+      "physical": 91,
+      "code": 78
+    },
+    {
+      "file": "src/pi/ui/DashboardView.mxml (script)",
+      "kind": "app",
+      "physical": 45,
+      "code": 39
+    },
+    {
+      "file": "src/pi/ui/DashboardView.mxml (markup)",
+      "kind": "markup",
+      "physical": 23,
+      "code": 16
+    },
+    {
+      "file": "src/pi/ui/DocumentsView.mxml (script)",
+      "kind": "app",
+      "physical": 184,
+      "code": 158
+    },
+    {
+      "file": "src/pi/ui/DocumentsView.mxml (markup)",
+      "kind": "markup",
+      "physical": 81,
+      "code": 73
+    },
+    {
+      "file": "src/pi/ui/FieldDialog.mxml (script)",
+      "kind": "app",
+      "physical": 150,
+      "code": 139
+    },
+    {
+      "file": "src/pi/ui/FieldDialog.mxml (markup)",
+      "kind": "markup",
+      "physical": 11,
+      "code": 6
+    },
+    {
+      "file": "src/pi/ui/FirstRunView.mxml (script)",
+      "kind": "app",
+      "physical": 26,
+      "code": 22
+    },
+    {
+      "file": "src/pi/ui/FirstRunView.mxml (markup)",
+      "kind": "markup",
+      "physical": 30,
+      "code": 25
+    },
+    {
+      "file": "src/pi/ui/JobsView.mxml (script)",
+      "kind": "app",
+      "physical": 127,
+      "code": 113
+    },
+    {
+      "file": "src/pi/ui/JobsView.mxml (markup)",
+      "kind": "markup",
+      "physical": 63,
+      "code": 56
+    },
+    {
+      "file": "src/pi/ui/LoginView.mxml (script)",
+      "kind": "app",
+      "physical": 29,
+      "code": 24
+    },
+    {
+      "file": "src/pi/ui/LoginView.mxml (markup)",
+      "kind": "markup",
+      "physical": 25,
+      "code": 20
+    },
+    {
+      "file": "src/pi/ui/PiApp.mxml (script)",
+      "kind": "app",
+      "physical": 176,
+      "code": 156
+    },
+    {
+      "file": "src/pi/ui/PiApp.mxml (markup)",
+      "kind": "markup",
+      "physical": 51,
+      "code": 45
+    },
+    {
+      "file": "src/pi/ui/PoliciesView.mxml (script)",
+      "kind": "app",
+      "physical": 246,
+      "code": 213
+    },
+    {
+      "file": "src/pi/ui/PoliciesView.mxml (markup)",
+      "kind": "markup",
+      "physical": 101,
+      "code": 90
+    },
+    {
+      "file": "src/pi/ui/ReinsuranceView.mxml (script)",
+      "kind": "app",
+      "physical": 98,
+      "code": 87
+    },
+    {
+      "file": "src/pi/ui/ReinsuranceView.mxml (markup)",
+      "kind": "markup",
+      "physical": 67,
+      "code": 59
+    },
+    {
+      "file": "src/pi/ui/ReportsView.mxml (script)",
+      "kind": "app",
+      "physical": 127,
+      "code": 113
+    },
+    {
+      "file": "src/pi/ui/ReportsView.mxml (markup)",
+      "kind": "markup",
+      "physical": 42,
+      "code": 34
+    },
+    {
+      "file": "src/pi/ui/TasksView.mxml (script)",
+      "kind": "app",
+      "physical": 89,
+      "code": 80
+    },
+    {
+      "file": "src/pi/ui/TasksView.mxml (markup)",
+      "kind": "markup",
+      "physical": 62,
+      "code": 55
+    },
+    {
+      "file": "src/pi/ui/UnderwritingView.mxml (script)",
+      "kind": "app",
+      "physical": 118,
+      "code": 100
+    },
+    {
+      "file": "src/pi/ui/UnderwritingView.mxml (markup)",
+      "kind": "markup",
+      "physical": 74,
+      "code": 65
+    },
+    {
+      "file": "src/PiApp-app.xml",
+      "kind": "markup",
+      "physical": 27,
+      "code": 21
+    },
+    {
+      "file": "sql/schema.sql",
+      "kind": "sql",
+      "physical": 343,
+      "code": 314
+    },
+    {
+      "file": "tools/build_pages.js",
+      "kind": "tooling",
+      "physical": 119,
+      "code": 104
+    },
+    {
+      "file": "tools/check_html.js",
+      "kind": "tooling",
+      "physical": 36,
+      "code": 35
+    },
+    {
+      "file": "tools/count_loc.js",
+      "kind": "tooling",
+      "physical": 183,
+      "code": 153
+    },
+    {
+      "file": "tools/gen_crypto_vectors.js",
+      "kind": "tooling",
+      "physical": 48,
+      "code": 37
+    },
+    {
+      "file": "tools/gen_schema_as.js",
+      "kind": "tooling",
+      "physical": 59,
+      "code": 51
+    },
+    {
+      "file": "tools/static_check.js",
+      "kind": "tooling",
+      "physical": 581,
+      "code": 506
+    },
+    {
+      "file": "build/build.bat",
+      "kind": "tooling",
+      "physical": 71,
+      "code": 53
+    },
+    {
+      "file": "scripts/check-all.ps1",
+      "kind": "tooling",
+      "physical": 23,
+      "code": 16
+    }
+  ]
+}

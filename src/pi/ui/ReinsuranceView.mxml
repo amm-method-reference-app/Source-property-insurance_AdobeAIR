@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ReinsuranceView: treaty list, create, activate/deactivate, cessions for a policy, treaty summary.
+  Written from memory and not compiler-checked: DataGrid change/doubleClick events, DateField formatString="YYYY-MM-DD"
+  and selectedDate (via Fx), TextInput "enter" event, ComboBox selectedItem with a string array, DataGridColumn labelFunction.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" width="100%" height="100%" paddingLeft="6" paddingRight="6" paddingTop="6" paddingBottom="6">
+    <mx:Script><![CDATA[
+        import mx.controls.dataGridClasses.DataGridColumn;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.core.Const;
+        import pi.core.Money;
+        import pi.security.Permission;
+        import pi.service.ReinsuranceService;
+
+        public var model:AppModel;
+
+        [Bindable] private var kinds:Array = [Const.TREATY_QUOTA, Const.TREATY_SURPLUS];
+
+        public function refresh():void {
+            if (model == null) {
+                return;
+            }
+            var canManage:Boolean = model.can(Permission.REINSURANCE);
+            var canRead:Boolean = canManage || model.can(Permission.POLICY_READ);
+            lblDenied.visible = !canRead;
+            lblDenied.includeInLayout = !canRead;
+            boxMain.visible = canRead;
+            boxMain.includeInLayout = canRead;
+            GridKit.show(formCreate, canManage);
+            GridKit.show(btnToggle, canManage);
+            if (canRead) {
+                loadTreaties();
+            }
+        }
+
+        private function moneyCol(item:Object, col:DataGridColumn):String {
+            return GridKit.centsCol(item, col);
+        }
+
+        private function activeCol(item:Object, col:DataGridColumn):String {
+            return GridKit.yesNoCol(item, col);
+        }
+
+        private function loadTreaties():void {
+            Fx.act("reins.list", btnReload, function():void {
+                var keep:Number = dgTreaty.selectedItem == null ? 0 : Number(dgTreaty.selectedItem.id);
+                var rows:Array = ReinsuranceService.treaties(model.ctx);
+                dgTreaty.dataProvider = rows;
+                GridKit.showEmpty(lblTreatyEmpty, rows.length);
+                dgTreaty.selectedIndex = keep > 0 ? Fx.indexOfId(rows, keep) : -1;
+                lblSummary.text = "";
+            }, model);
+        }
+
+        private function onCreate():void {
+            Fx.act("reins.create", btnCreate, function():void {
+                var f:Object = {
+                    name: tiName.text,
+                    kind: Fx.sel(cbKind),
+                    cessionBp: GridKit.id(tiBp.text, "Cession (basis points)"),
+                    retentionCents: UiUtil.parseMoney(tiRetention.text, "Retention"),
+                    limitCents: UiUtil.parseMoney(tiLimit.text, "Limit"),
+                    effectiveDate: Fx.dateText(dfEff),
+                    expiryDate: Fx.dateText(dfExp)
+                };
+                ReinsuranceService.createTreaty(model.ctx, f);
+                tiName.text = "";
+                UiUtil.info("Treaty created. The Active column shows its state.");
+                loadTreaties();
+            }, model);
+        }
+
+        private function onToggle():void {
+            Fx.act("reins.toggle", btnToggle, function():void {
+                var t:Object = dgTreaty.selectedItem;
+                if (t == null) {
+                    throw AppError.validation("Select a treaty first.");
+                }
+                ReinsuranceService.setTreatyActive(model.ctx, Number(t.id), int(t.active) != 1);
+                loadTreaties();
+            }, model);
+        }
+
+        private function onSummary():void {
+            Fx.act("reins.summary", btnSummary, function():void {
+                var t:Object = dgTreaty.selectedItem;
+                if (t == null) {
+                    throw AppError.validation("Select a treaty first.");
+                }
+                var s:Object = ReinsuranceService.treatySummary(model.ctx, Number(t.id));
+                lblSummary.text = UiUtil.str(t, "name") + ": " + s.policies + " policies, ceded premium " + Money.fmt(Number(s.cededPremiumCents))
+                    + ", ceded limit " + Money.fmt(Number(s.cededLimitCents));
+            }, model);
+        }
+
+        private function onCessions():void {
+            Fx.act("reins.cessions", btnCessions, function():void {
+                var rows:Array = ReinsuranceService.cessionsFor(model.ctx, GridKit.id(tiPolicy.text, "Policy id"));
+                dgCession.dataProvider = rows;
+                GridKit.showEmpty(lblCessionEmpty, rows.length);
+            }, model);
+        }
+    ]]></mx:Script>
+
+    <mx:Label id="lblDenied" text="Your role does not include reinsurance access." visible="false" includeInLayout="false"/>
+    <mx:VBox id="boxMain" width="100%" height="100%">
+        <mx:HBox width="100%" verticalAlign="middle">
+            <mx:Label text="Treaties" fontWeight="bold"/>
+            <mx:Button id="btnReload" label="Reload" tabIndex="1" click="loadTreaties()"/>
+            <mx:Button id="btnToggle" label="Activate / deactivate selected" tabIndex="2" click="onToggle()"/>
+            <mx:Button id="btnSummary" label="Summary of selected" tabIndex="3" click="onSummary()"/>
+        </mx:HBox>
+        <mx:DataGrid id="dgTreaty" width="100%" height="170" tabIndex="4" doubleClickEnabled="true" doubleClick="onSummary()">
+            <mx:columns>
+                <mx:DataGridColumn headerText="Name" dataField="name"/>
+                <mx:DataGridColumn headerText="Kind" dataField="kind" width="90"/>
+                <mx:DataGridColumn headerText="Cession (bp)" dataField="cession_bp" width="85"/>
+                <mx:DataGridColumn headerText="Retention" dataField="retention_cents" labelFunction="moneyCol" textAlign="right" width="110"/>
+                <mx:DataGridColumn headerText="Limit" dataField="limit_cents" labelFunction="moneyCol" textAlign="right" width="120"/>
+                <mx:DataGridColumn headerText="Effective" dataField="effective_date" width="90"/>
+                <mx:DataGridColumn headerText="Expiry" dataField="expiry_date" width="90"/>
+                <mx:DataGridColumn headerText="Active" dataField="active" labelFunction="activeCol" width="55"/>
+            </mx:columns>
+        </mx:DataGrid>
+        <mx:Label id="lblTreatyEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        <mx:Label id="lblSummary" text="" fontWeight="bold"/>
+
+        <mx:Form id="formCreate" width="100%" paddingTop="2" paddingBottom="2">
+            <mx:FormItem label="New treaty: name / kind" direction="horizontal">
+                <mx:TextInput id="tiName" width="200" tabIndex="10"/>
+                <mx:ComboBox id="cbKind" dataProvider="{kinds}" tabIndex="11"/>
+                <mx:Label text="Cession bp"/>
+                <mx:TextInput id="tiBp" width="60" tabIndex="12"/>
+            </mx:FormItem>
+            <mx:FormItem label="Retention / limit" direction="horizontal">
+                <mx:TextInput id="tiRetention" width="110" tabIndex="13"/>
+                <mx:TextInput id="tiLimit" width="110" tabIndex="14"/>
+            </mx:FormItem>
+            <mx:FormItem label="Effective / expiry" direction="horizontal">
+                <mx:DateField id="dfEff" formatString="YYYY-MM-DD" tabIndex="15"/>
+                <mx:DateField id="dfExp" formatString="YYYY-MM-DD" tabIndex="16"/>
+                <mx:Button id="btnCreate" label="Create treaty" tabIndex="17" click="onCreate()"/>
+            </mx:FormItem>
+        </mx:Form>
+
+        <mx:HBox width="100%" verticalAlign="middle">
+            <mx:Label text="Cessions for policy id" fontWeight="bold"/>
+            <mx:TextInput id="tiPolicy" width="80" tabIndex="20" enter="onCessions()"/>
+            <mx:Button id="btnCessions" label="Show" tabIndex="21" click="onCessions()"/>
+        </mx:HBox>
+        <mx:DataGrid id="dgCession" width="100%" height="110" tabIndex="22">
+            <mx:columns>
+                <mx:DataGridColumn headerText="Treaty id" dataField="treaty_id" width="80"/>
+                <mx:DataGridColumn headerText="Policy id" dataField="policy_id" width="80"/>
+                <mx:DataGridColumn headerText="Ceded premium" dataField="ceded_premium_cents" labelFunction="moneyCol" textAlign="right"/>
+                <mx:DataGridColumn headerText="Ceded limit" dataField="ceded_limit_cents" labelFunction="moneyCol" textAlign="right"/>
+            </mx:columns>
+        </mx:DataGrid>
+        <mx:Label id="lblCessionEmpty" text="No records found." visible="false" includeInLayout="false"/>
+    </mx:VBox>
+</mx:VBox>

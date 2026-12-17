@@ -1,0 +1,13 @@
+{
+  "checkedAt": "2026-12-16T12:17:02.486Z",
+  "method": "tools/static_check.js (heuristic; not a compiler)",
+  "asFiles": 87,
+  "mxmlFiles": 17,
+  "mxmlScriptBlocks": 17,
+  "classes": 87,
+  "schemaTables": 25,
+  "errors": 0,
+  "warnings": 0,
+  "errorList": [],
+  "warningList": []
+}

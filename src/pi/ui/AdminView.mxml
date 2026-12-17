@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AdminView: users, configuration, audit search, error log, system information, demo data (load / reset).
+  Written from memory and not compiler-checked: TabNavigator child "label", TextInput displayAsPassword, CheckBox "selected",
+  DataGrid change/doubleClick events, DateField formatString="YYYY-MM-DD" and selectedDate (via Fx), TextInput "enter" event,
+  ComboBox selectedItem, TextArea "text"/"editable".
+  AdminService.dashboard() has no fixed field list in the contract, so the system tab prints whatever keys it returns.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" width="100%" height="100%" paddingLeft="6" paddingRight="6" paddingTop="6" paddingBottom="6">
+    <mx:Script><![CDATA[
+        import mx.controls.dataGridClasses.DataGridColumn;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.core.Audit;
+        import pi.core.Const;
+        import pi.security.AuthService;
+        import pi.security.Permission;
+        import pi.service.AdminService;
+        import pi.service.SeedService;
+
+        public var model:AppModel;
+
+        [Bindable] private var roles:Array = Const.ROLES;
+        [Bindable] private var outcomes:Array = Fx.withAny([Audit.OK, Audit.DENIED, Audit.FAILED]);
+        [Bindable] private var phraseLoad:String = Const.PHRASE_LOAD;
+        [Bindable] private var phraseReset:String = Const.PHRASE_RESET;
+
+        public function refresh():void {
+            if (model == null) {
+                return;
+            }
+            var isAdmin:Boolean = model.can(Permission.ADMIN);
+            var canAudit:Boolean = model.can(Permission.AUDIT_READ) || isAdmin;
+            lblDenied.visible = !(isAdmin || canAudit);
+            lblDenied.includeInLayout = !(isAdmin || canAudit);
+            tabs.visible = isAdmin || canAudit;
+            tabs.includeInLayout = isAdmin || canAudit;
+            GridKit.show(boxUserEdit, isAdmin);
+            GridKit.show(boxCfgEdit, isAdmin);
+            boxDemo.enabled = isAdmin; // a tab child is disabled rather than hidden so the tab strip stays consistent
+            if (isAdmin) {
+                loadUsers();
+                loadConfig();
+                loadSystem();
+            }
+        }
+
+        private function yesNoUser(item:Object, col:DataGridColumn):String {
+            return GridKit.yesNoCol(item, col);
+        }
+
+        // ---- users ----
+        private function loadUsers():void {
+            Fx.act("admin.users", btnUsers, function():void {
+                var keep:Number = dgUsers.selectedItem == null ? 0 : Number(dgUsers.selectedItem.id);
+                var rows:Array = AuthService.listUsers(model.ctx);
+                dgUsers.dataProvider = rows;
+                GridKit.showEmpty(lblUsersEmpty, rows.length);
+                dgUsers.selectedIndex = keep > 0 ? Fx.indexOfId(rows, keep) : -1;
+            }, model);
+        }
+
+        private function selectedUser():Object {
+            if (dgUsers.selectedItem == null) {
+                throw AppError.validation("Select a user first.");
+            }
+            return dgUsers.selectedItem;
+        }
+
+        private function onUserPick():void {
+            if (dgUsers.selectedItem != null) {
+                Fx.select(cbRole, UiUtil.str(dgUsers.selectedItem, "role"));
+            }
+        }
+
+        private function onCreateUser():void {
+            Fx.act("admin.createUser", btnCreateUser, function():void {
+                AuthService.createUser(model.ctx, tiUsername.text, tiDisplay.text, String(cbNewRole.selectedItem), tiTempPw.text);
+                tiTempPw.text = "";
+                tiUsername.text = "";
+                tiDisplay.text = "";
+                UiUtil.info("User created. They must change the temporary password at first sign-in.");
+                loadUsers();
+            }, model);
+        }
+
+        private function onSetRole():void {
+            Fx.act("admin.setRole", btnSetRole, function():void {
+                AuthService.setRole(model.ctx, Number(selectedUser().id), String(cbRole.selectedItem));
+                loadUsers();
+            }, model, null, "Change the role of the selected user?");
+        }
+
+        private function onToggleActive():void {
+            Fx.act("admin.setActive", btnActive, function():void {
+                var u:Object = selectedUser();
+                AuthService.setActive(model.ctx, Number(u.id), int(u.active) != 1);
+                loadUsers();
+            }, model, null, "Switch the selected user between active and inactive?");
+        }
+
+        private function onResetPw():void {
+            Fx.act("admin.resetPassword", btnResetPw, function():void {
+                AuthService.resetPassword(model.ctx, Number(selectedUser().id), tiResetPw.text);
+                tiResetPw.text = "";
+                UiUtil.info("Password reset. The user must change it at next sign-in.");
+                loadUsers();
+            }, model);
+        }
+
+        // ---- configuration ----
+        private function loadConfig():void {
+            Fx.act("admin.config", btnCfgReload, function():void {
+                var rows:Array = AdminService.configList(model.ctx);
+                dgCfg.dataProvider = rows;
+                GridKit.showEmpty(lblCfgEmpty, rows.length);
+            }, model);
+        }
+
+        private function onCfgPick():void {
+            var c:Object = dgCfg.selectedItem;
+            if (c != null) {
+                lblCfgKey.text = UiUtil.str(c, "key");
+                tiCfgValue.text = UiUtil.str(c, "value");
+            }
+        }
+
+        private function onCfgSave():void {
+            Fx.act("admin.configSet", btnCfgSave, function():void {
+                if (lblCfgKey.text.length == 0) {
+                    throw AppError.validation("Select a setting first.");
+                }
+                AdminService.configSet(model.ctx, lblCfgKey.text, tiCfgValue.text);
+                loadConfig();
+            }, model);
+        }
+
+        // ---- audit and error log ----
+        private function onAudit():void {
+            Fx.act("admin.audit", btnAudit, function():void {
+                var rows:Array = AdminService.auditSearch(model.ctx, tiEntity.text, tiAuditUser.text, tiAction.text, Fx.sel(cbOutcome),
+                    Fx.dateText(dfAuditFrom), Fx.dateText(dfAuditTo), model.searchLimit);
+                dgAudit.dataProvider = rows;
+                GridKit.showEmpty(lblAuditEmpty, rows.length);
+            }, model);
+        }
+
+        private function onErrors():void {
+            Fx.act("admin.errors", btnErrors, function():void {
+                var rows:Array = AdminService.errorLog(model.ctx, model.searchLimit);
+                dgErrors.dataProvider = rows;
+                GridKit.showEmpty(lblErrorsEmpty, rows.length);
+            }, model);
+        }
+
+        // ---- system ----
+        private function loadSystem():void {
+            Fx.act("admin.system", btnSystem, function():void {
+                taSystem.text = "Database file: " + model.db.path + "\n\n" + GridKit.lines(AdminService.dashboard(model.ctx));
+            }, model);
+        }
+
+        // ---- demo data ----
+        private function onSeedLoad():void {
+            Fx.act("admin.seedLoad", btnSeedLoad, function():void {
+                var r:Object = SeedService.load(model.ctx, tiPhraseLoad.text, tiDemoPw.text);
+                tiDemoPw.text = "";
+                tiPhraseLoad.text = "";
+                taSeedResult.text = "Loaded (counts measured in the database):\n" + GridKit.lines(r);
+            }, model);
+        }
+
+        private function onSeedReset():void {
+            Fx.act("admin.seedReset", btnSeedReset, function():void {
+                var r:Object = SeedService.reset(model.ctx, tiPhraseReset.text);
+                tiPhraseReset.text = "";
+                taSeedResult.text = "Deleted rows per table:\n" + GridKit.lines(r);
+            }, model);
+        }
+    ]]></mx:Script>
+
+    <mx:Label id="lblDenied" text="Your role does not include administration." visible="false" includeInLayout="false"/>
+    <mx:TabNavigator id="tabs" width="100%" height="100%">
+        <mx:VBox label="Users" width="100%" height="100%">
+            <mx:HBox width="100%">
+                <mx:Button id="btnUsers" label="Reload" tabIndex="1" click="loadUsers()"/>
+            </mx:HBox>
+            <mx:DataGrid id="dgUsers" width="100%" height="230" tabIndex="2" doubleClickEnabled="true" change="onUserPick()" doubleClick="onUserPick()">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="Username" dataField="username" width="120"/>
+                    <mx:DataGridColumn headerText="Name" dataField="display_name"/>
+                    <mx:DataGridColumn headerText="Role" dataField="role" width="100"/>
+                    <mx:DataGridColumn headerText="Active" dataField="active" labelFunction="yesNoUser" width="55"/>
+                    <mx:DataGridColumn headerText="Failed" dataField="failed_count" width="55"/>
+                    <mx:DataGridColumn headerText="Locked until" dataField="locked_until" width="130"/>
+                    <mx:DataGridColumn headerText="Last sign-in" dataField="last_login" width="130"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblUsersEmpty" text="No records found." visible="false" includeInLayout="false"/>
+            <mx:VBox id="boxUserEdit" width="100%" verticalGap="4">
+                <mx:HBox width="100%" verticalAlign="middle">
+                    <mx:Label text="Selected user:"/>
+                    <mx:ComboBox id="cbRole" dataProvider="{roles}" tabIndex="3"/>
+                    <mx:Button id="btnSetRole" label="Set role" tabIndex="4" click="onSetRole()"/>
+                    <mx:Button id="btnActive" label="Activate / deactivate" tabIndex="5" click="onToggleActive()"/>
+                    <mx:Label text="Temporary password"/>
+                    <mx:TextInput id="tiResetPw" displayAsPassword="true" width="130" tabIndex="6" enter="onResetPw()"/>
+                    <mx:Button id="btnResetPw" label="Reset password" tabIndex="7" click="onResetPw()"/>
+                </mx:HBox>
+                <mx:HBox width="100%" verticalAlign="middle">
+                    <mx:Label text="New user:"/>
+                    <mx:TextInput id="tiUsername" width="110" tabIndex="8"/>
+                    <mx:TextInput id="tiDisplay" width="160" tabIndex="9"/>
+                    <mx:ComboBox id="cbNewRole" dataProvider="{roles}" tabIndex="10"/>
+                    <mx:TextInput id="tiTempPw" displayAsPassword="true" width="130" tabIndex="11" enter="onCreateUser()"/>
+                    <mx:Button id="btnCreateUser" label="Create user" tabIndex="12" click="onCreateUser()"/>
+                    <mx:Label text="(username, display name, role, temporary password)"/>
+                </mx:HBox>
+            </mx:VBox>
+        </mx:VBox>
+
+        <mx:VBox label="Configuration" width="100%" height="100%">
+            <mx:HBox width="100%">
+                <mx:Button id="btnCfgReload" label="Reload" tabIndex="20" click="loadConfig()"/>
+            </mx:HBox>
+            <mx:DataGrid id="dgCfg" width="100%" height="300" tabIndex="21" doubleClickEnabled="true" change="onCfgPick()" doubleClick="onCfgPick()">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="Setting" dataField="key"/>
+                    <mx:DataGridColumn headerText="Value" dataField="value" width="200"/>
+                    <mx:DataGridColumn headerText="Default" dataField="defaultValue" width="200"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblCfgEmpty" text="No records found." visible="false" includeInLayout="false"/>
+            <mx:HBox id="boxCfgEdit" width="100%" verticalAlign="middle">
+                <mx:Label text="Setting:"/>
+                <mx:Label id="lblCfgKey" text="" fontWeight="bold" width="220"/>
+                <mx:Label text="New value"/>
+                <mx:TextInput id="tiCfgValue" width="200" tabIndex="22" enter="onCfgSave()"/>
+                <mx:Button id="btnCfgSave" label="Save setting" tabIndex="23" click="onCfgSave()"/>
+            </mx:HBox>
+        </mx:VBox>
+
+        <mx:VBox label="Audit log" width="100%" height="100%">
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Label text="Entity"/>
+                <mx:TextInput id="tiEntity" width="90" tabIndex="30" enter="onAudit()"/>
+                <mx:Label text="User"/>
+                <mx:TextInput id="tiAuditUser" width="90" tabIndex="31" enter="onAudit()"/>
+                <mx:Label text="Action"/>
+                <mx:TextInput id="tiAction" width="110" tabIndex="32" enter="onAudit()"/>
+                <mx:Label text="Outcome"/>
+                <mx:ComboBox id="cbOutcome" dataProvider="{outcomes}" tabIndex="33"/>
+            </mx:HBox>
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Label text="From"/>
+                <mx:DateField id="dfAuditFrom" formatString="YYYY-MM-DD" tabIndex="34"/>
+                <mx:Label text="To"/>
+                <mx:DateField id="dfAuditTo" formatString="YYYY-MM-DD" tabIndex="35"/>
+                <mx:Button id="btnAudit" label="Search" tabIndex="36" click="onAudit()"/>
+            </mx:HBox>
+            <mx:DataGrid id="dgAudit" width="100%" height="100%" tabIndex="37">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="Time (UTC)" dataField="ts" width="140"/>
+                    <mx:DataGridColumn headerText="User" dataField="username" width="90"/>
+                    <mx:DataGridColumn headerText="Entity" dataField="entity" width="90"/>
+                    <mx:DataGridColumn headerText="Id" dataField="entity_id" width="55"/>
+                    <mx:DataGridColumn headerText="Action" dataField="action" width="120"/>
+                    <mx:DataGridColumn headerText="Outcome" dataField="outcome" width="75"/>
+                    <mx:DataGridColumn headerText="Detail" dataField="detail"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblAuditEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        </mx:VBox>
+
+        <mx:VBox label="Error log" width="100%" height="100%">
+            <mx:HBox width="100%">
+                <mx:Button id="btnErrors" label="Load error log" tabIndex="40" click="onErrors()"/>
+            </mx:HBox>
+            <mx:DataGrid id="dgErrors" width="100%" height="100%" tabIndex="41">
+                <mx:columns>
+                    <mx:DataGridColumn headerText="Time (UTC)" dataField="ts" width="140"/>
+                    <mx:DataGridColumn headerText="Level" dataField="level" width="60"/>
+                    <mx:DataGridColumn headerText="Source" dataField="source" width="90"/>
+                    <mx:DataGridColumn headerText="Message" dataField="message"/>
+                </mx:columns>
+            </mx:DataGrid>
+            <mx:Label id="lblErrorsEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        </mx:VBox>
+
+        <mx:VBox label="System" width="100%" height="100%">
+            <mx:HBox width="100%">
+                <mx:Button id="btnSystem" label="Refresh" tabIndex="50" click="loadSystem()"/>
+            </mx:HBox>
+            <mx:TextArea id="taSystem" width="100%" height="100%" editable="false" tabIndex="51"/>
+        </mx:VBox>
+
+        <mx:VBox id="boxDemo" label="Demo data" width="100%" height="100%">
+            <mx:Text width="100%" text="Demo data only works on the labeled demo database (a file named pi-demo.db or an in-memory test database) and only when no customers exist. Loading creates extra demo sign-ins that all use the password you type below. Resetting deletes every business record except your own admin user and the configuration. Neither action is available on any other database."/>
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Label text="Type"/>
+                <mx:Label text="{phraseLoad}" fontWeight="bold"/>
+                <mx:TextInput id="tiPhraseLoad" width="170" tabIndex="60"/>
+                <mx:Label text="Demo password"/>
+                <mx:TextInput id="tiDemoPw" displayAsPassword="true" width="140" tabIndex="61" enter="onSeedLoad()"/>
+                <mx:Button id="btnSeedLoad" label="Load demo data" tabIndex="62" click="onSeedLoad()"/>
+            </mx:HBox>
+            <mx:HBox width="100%" verticalAlign="middle">
+                <mx:Label text="Type"/>
+                <mx:Label text="{phraseReset}" fontWeight="bold"/>
+                <mx:TextInput id="tiPhraseReset" width="170" tabIndex="63" enter="onSeedReset()"/>
+                <mx:Button id="btnSeedReset" label="Delete demo data" tabIndex="64" click="onSeedReset()"/>
+            </mx:HBox>
+            <mx:TextArea id="taSeedResult" width="100%" height="100%" editable="false" tabIndex="65"/>
+        </mx:VBox>
+    </mx:TabNavigator>
+</mx:VBox>

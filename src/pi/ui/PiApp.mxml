@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Not compiled or run. Constructs written from memory that may differ by SDK version: WindowedApplication minWidth/minHeight
+  as window minimum size, the "closing" event, ViewStack creationPolicy="all" and selectedChild, ToggleButtonBar
+  direction="vertical" with itemClick (ItemClickEvent.index), custom [Event] metadata on child views, Label/Button properties.
+-->
+<mx:WindowedApplication xmlns:mx="http://www.adobe.com/2006/mxml" xmlns:ui="pi.ui.*" layout="vertical"
+    title="Property Insurance Desktop (synthetic sample)" width="1024" height="768" minWidth="1024" minHeight="768"
+    creationComplete="startUp()" closing="onClosing(event)" paddingLeft="0" paddingRight="0" paddingTop="0" paddingBottom="0">
+    <mx:Script><![CDATA[
+        import flash.events.Event;
+        import flash.events.MouseEvent;
+        import flash.events.KeyboardEvent;
+        import flash.events.TimerEvent;
+        import flash.utils.Timer;
+
+        import mx.core.Container;
+        import mx.events.ItemClickEvent;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.security.Permission;
+        import pi.ui.Fx;
+
+        private var model:AppModel = null;
+        private var timer:Timer = null;
+        private var nav:Array = [];
+
+        /** Creates a fresh AppModel (also used by Retry) and routes to first-run or login. */
+        private function startUp():void {
+            if (timer == null) {
+                timer = new Timer(30000);
+                timer.addEventListener(TimerEvent.TIMER, onTick);
+                // Typing and clicking count as activity so the idle timeout does not fire while the user works in a screen
+                addEventListener(MouseEvent.MOUSE_DOWN, onActivity, true);
+                addEventListener(KeyboardEvent.KEY_DOWN, onActivity, true);
+            }
+            model = new AppModel();
+            try {
+                model.connect();
+                for each (var v:Object in [vLogin, vFirst, vChange, vDash, vCust, vPol, vUw, vClaims, vBill, vRe, vDocs, vTasks, vReports, vAdmin, vJobs]) {
+                    v.model = model;
+                }
+                if (model.needsFirstAdmin) {
+                    screens.selectedChild = vFirst;
+                } else {
+                    vLogin.reset("");
+                    screens.selectedChild = vLogin;
+                }
+            } catch (e:Error) {
+                model.disconnect();
+                dbMessage.text = (e is AppError) ? e.message : "The local database could not be prepared. Check the file and folder permissions, then retry.";
+                screens.selectedChild = dbError;
+            }
+        }
+
+        private function onLoggedIn(ev:Event):void {
+            if (model.session.mustChangePassword) {
+                vChange.forced = true;
+                vChange.reset();
+                screens.selectedChild = vChange;
+            } else {
+                enterMain();
+            }
+        }
+
+        private function onPasswordChanged(ev:Event):void {
+            enterMain();
+        }
+
+        private function onChangeCancelled(ev:Event):void {
+            if (vChange.forced) {
+                endSession("");
+                return;
+            }
+            screens.selectedChild = mainBox;
+        }
+
+        private function openChangePassword():void {
+            vChange.forced = false;
+            vChange.reset();
+            screens.selectedChild = vChange;
+        }
+
+        private function addNav(label:String, view:Object, needAny:Array):void {
+            for (var i:int = 0; i < needAny.length; i++) {
+                if (model.can(needAny[i])) {
+                    nav.push({label: label, view: view});
+                    return;
+                }
+            }
+        }
+
+        private function enterMain():void {
+            nav = [];
+            // AdminService.dashboard is guarded by admin.manage / audit.read / job.read in the contract, so other roles do not get the tile
+            addNav("Dashboard", vDash, [Permission.ADMIN, Permission.AUDIT_READ, Permission.JOB_READ]);
+            addNav("Customers", vCust, [Permission.CUSTOMER_READ]);
+            addNav("Policies", vPol, [Permission.POLICY_READ]);
+            addNav("Underwriting", vUw, [Permission.POLICY_READ]);
+            addNav("Claims", vClaims, [Permission.CLAIM_READ]);
+            addNav("Billing", vBill, [Permission.BILLING_READ]);
+            addNav("Reinsurance", vRe, [Permission.REINSURANCE, Permission.POLICY_READ]);
+            addNav("Documents", vDocs, [Permission.DOCUMENT_READ]);
+            addNav("Tasks", vTasks, [Permission.TASK_WRITE, Permission.CUSTOMER_READ]);
+            addNav("Reports", vReports, [Permission.REPORT_RUN]);
+            addNav("Admin", vAdmin, [Permission.ADMIN, Permission.AUDIT_READ]);
+            addNav("Jobs", vJobs, [Permission.JOB_READ]);
+            var labels:Array = [];
+            for (var i:int = 0; i < nav.length; i++) {
+                labels.push(nav[i].label);
+            }
+            navBar.dataProvider = labels;
+            navBar.selectedIndex = 0;
+            updateStatus();
+            screens.selectedChild = mainBox;
+            timer.reset();
+            timer.start();
+            showArea(0);
+        }
+
+        private function onNavClick(ev:ItemClickEvent):void {
+            showArea(ev.index);
+        }
+
+        private function showArea(index:int):void {
+            if (index < 0 || index >= nav.length) {
+                return;
+            }
+            var view:Object = nav[index].view;
+            areas.selectedChild = view as Container;
+            UiUtil.guarded("shell.refresh", function():void {
+                view.refresh();
+            }, model);
+        }
+
+        private function updateStatus():void {
+            var s:Object = model.session;
+            if (s == null) {
+                return;
+            }
+            userLabel.text = s.displayName + " (" + s.username + ")";
+            roleLabel.text = "Role: " + s.role;
+            dbLabel.text = "DB: " + (model.db == null ? "-" : model.db.path);
+            connLabel.text = model.isConnected ? "Connected" : "DISCONNECTED";
+            idleLabel.text = "Signs out after " + s.idleMinutes + " idle min";
+        }
+
+        private function onActivity(ev:Event):void {
+            if (model != null && model.session != null && screens.selectedChild == mainBox) {
+                model.session.touch();
+            }
+        }
+
+        private function onTick(ev:TimerEvent):void {
+            if (model == null || model.session == null) {
+                return;
+            }
+            if (model.session.expired) {
+                endSession("You were signed out after being idle. Sign in again.");
+            } else {
+                updateStatus();
+            }
+        }
+
+        private function endSession(notice:String):void {
+            timer.stop();
+            try {
+                model.signOut();
+            } catch (e:Error) {
+                model.session = null;
+            }
+            Fx.closePopups();
+            vLogin.reset(notice);
+            screens.selectedChild = vLogin;
+        }
+
+        private function onClosing(ev:Event):void {
+            if (timer != null) {
+                timer.stop();
+            }
+            if (model != null) {
+                model.disconnect();
+            }
+        }
+    ]]></mx:Script>
+
+    <mx:ViewStack id="screens" width="100%" height="100%" creationPolicy="all">
+        <mx:VBox id="dbError" width="100%" height="100%" horizontalAlign="center" verticalAlign="middle" verticalGap="14">
+            <mx:Label text="The database is unavailable" fontSize="16" fontWeight="bold"/>
+            <mx:Text id="dbMessage" width="520" textAlign="center"/>
+            <mx:Button id="btnRetry" label="Retry" click="startUp()"/>
+        </mx:VBox>
+        <ui:LoginView id="vLogin" width="100%" height="100%" loggedIn="onLoggedIn(event)"/>
+        <ui:FirstRunView id="vFirst" width="100%" height="100%" created="onLoggedIn(event)"/>
+        <ui:ChangePasswordView id="vChange" width="100%" height="100%" done="onPasswordChanged(event)" cancelled="onChangeCancelled(event)"/>
+        <mx:VBox id="mainBox" width="100%" height="100%" verticalGap="0">
+            <mx:HBox id="topBar" width="100%" backgroundColor="#E8EDF3" paddingLeft="8" paddingRight="8" paddingTop="4" paddingBottom="4" verticalAlign="middle">
+                <mx:Label id="userLabel" fontWeight="bold"/>
+                <mx:Label id="roleLabel"/>
+                <mx:Label id="connLabel"/>
+                <mx:Label id="idleLabel"/>
+                <mx:Label id="dbLabel" width="100%" truncateToFit="true"/>
+                <mx:Button id="btnChangePw" label="Change password" click="openChangePassword()"/>
+                <mx:Button id="btnSignOut" label="Sign out" click="endSession('')"/>
+            </mx:HBox>
+            <mx:HBox width="100%" height="100%" horizontalGap="0">
+                <mx:ToggleButtonBar id="navBar" direction="vertical" width="130" height="100%" itemClick="onNavClick(event)"/>
+                <mx:ViewStack id="areas" width="100%" height="100%" creationPolicy="all">
+                    <ui:DashboardView id="vDash" width="100%" height="100%"/>
+                    <ui:CustomersView id="vCust" width="100%" height="100%"/>
+                    <ui:PoliciesView id="vPol" width="100%" height="100%"/>
+                    <ui:UnderwritingView id="vUw" width="100%" height="100%"/>
+                    <ui:ClaimsView id="vClaims" width="100%" height="100%"/>
+                    <ui:BillingView id="vBill" width="100%" height="100%"/>
+                    <ui:ReinsuranceView id="vRe" width="100%" height="100%"/>
+                    <ui:DocumentsView id="vDocs" width="100%" height="100%"/>
+                    <ui:TasksView id="vTasks" width="100%" height="100%"/>
+                    <ui:ReportsView id="vReports" width="100%" height="100%"/>
+                    <ui:AdminView id="vAdmin" width="100%" height="100%"/>
+                    <ui:JobsView id="vJobs" width="100%" height="100%"/>
+                </mx:ViewStack>
+            </mx:HBox>
+        </mx:VBox>
+    </mx:ViewStack>
+</mx:WindowedApplication>

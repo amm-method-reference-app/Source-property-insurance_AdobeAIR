@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ReportsView: four reports with filters, results grid built at run time, CSV export, print preview/print.
+  Written from memory and not compiler-checked: DataGrid.columns assigned at run time (GridKit.reportColumns),
+  DataGridColumn.labelFunction closure, File.browseForSave + Event.SELECT, mx.printing.FlexPrintJob (start/addObject/send,
+  FlexPrintJobScaleType.MATCH_WIDTH); printing is UNVERIFIED and has never been tried on a printer or print-to-PDF driver,
+  DateField formatString="YYYY-MM-DD" and selectedDate (via Fx), TextInput "enter" event.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" width="100%" height="100%" paddingLeft="6" paddingRight="6" paddingTop="6" paddingBottom="6">
+    <mx:Script><![CDATA[
+        import flash.events.Event;
+        import flash.filesystem.File;
+
+        import mx.printing.FlexPrintJob;
+        import mx.printing.FlexPrintJobScaleType;
+
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.core.Const;
+        import pi.security.Permission;
+        import pi.service.ReportService;
+
+        public var model:AppModel;
+
+        private const POLICY:String = "Policies";
+        private const CLAIMS:String = "Claims";
+        private const BILLING:String = "Billing";
+        private const OPERATIONAL:String = "Operational";
+
+        [Bindable] private var reportNames:Array = [POLICY, CLAIMS, BILLING, OPERATIONAL];
+        [Bindable] private var lossTypes:Array = Fx.withAny(Const.LOSS_TYPES);
+
+        private var current:Object = null;
+        private var csvFile:File;
+
+        public function refresh():void {
+            if (model == null) {
+                return;
+            }
+            var ok:Boolean = model.can(Permission.REPORT_RUN);
+            lblDenied.visible = !ok;
+            lblDenied.includeInLayout = !ok;
+            boxMain.visible = ok;
+            boxMain.includeInLayout = ok;
+        }
+
+        private function buildFilters():Object {
+            var f:Object = {};
+            var status:String = tiStatus.text.replace(/^\s+|\s+$/g, "");
+            if (status.length > 0) {
+                f.status = status;
+            }
+            if (Fx.dateText(dfFrom).length > 0) {
+                f.fromDate = Fx.dateText(dfFrom);
+            }
+            if (Fx.dateText(dfTo).length > 0) {
+                f.toDate = Fx.dateText(dfTo);
+            }
+            var st:String = tiState.text.replace(/^\s+|\s+$/g, "");
+            if (st.length > 0) {
+                f.state = st;
+            }
+            if (Fx.sel(cbLoss).length > 0) {
+                f.lossType = Fx.sel(cbLoss);
+            }
+            var who:String = tiAssigned.text.replace(/^\s+|\s+$/g, "");
+            if (who.length > 0) {
+                f.assignedTo = who;
+            }
+            return f;
+        }
+
+        private function onRun():void {
+            Fx.act("reports.run", btnRun, function():void {
+                var f:Object = buildFilters();
+                var which:String = String(cbReport.selectedItem);
+                var rep:Object;
+                if (which == POLICY) {
+                    rep = ReportService.policyReport(model.ctx, f);
+                } else if (which == CLAIMS) {
+                    rep = ReportService.claimsReport(model.ctx, f);
+                } else if (which == BILLING) {
+                    rep = ReportService.billingReport(model.ctx, f);
+                } else {
+                    rep = ReportService.operationalReport(model.ctx, f);
+                }
+                showReport(rep);
+            }, model);
+        }
+
+        private function showReport(rep:Object):void {
+            current = rep;
+            var rows:Array = rep.rows as Array;
+            GridKit.reportColumns(dgReport, rep.headers as Array);
+            dgReport.dataProvider = GridKit.wrapRows(rows);
+            lblTitle.text = String(rep.title);
+            lblGenerated.text = "Generated at " + String(rep.generatedAt) + " (UTC)";
+            lblTotals.text = rep.totalsText == null ? "" : String(rep.totalsText);
+            GridKit.showEmpty(lblEmpty, rows.length);
+            btnCsv.enabled = true;
+            btnPrint.enabled = rows.length > 0;
+        }
+
+        private function onCsv():void {
+            UiUtil.guarded("reports.csvPick", function():void {
+                if (current == null) {
+                    throw AppError.validation("Run a report first.");
+                }
+                csvFile = new File();
+                csvFile.addEventListener(Event.SELECT, onCsvPicked);
+                csvFile.browseForSave("Export report as CSV");
+            }, model);
+        }
+
+        private function onCsvPicked(ev:Event):void {
+            Fx.act("reports.csvWrite", btnCsv, function():void {
+                ReportService.exportCsv(model.ctx, current, csvFile);
+                UiUtil.info("Exported to " + csvFile.nativePath + ".");
+            }, model, function():void {
+                btnCsv.enabled = (current != null);
+            });
+        }
+
+        /** UNVERIFIED: FlexPrintJob usage written from memory; the shell's print dialog and page layout were never exercised. */
+        private function onPrint():void {
+            Fx.act("reports.print", btnPrint, function():void {
+                if (current == null) {
+                    throw AppError.validation("Run a report first.");
+                }
+                var job:FlexPrintJob = new FlexPrintJob();
+                if (job.start()) {
+                    job.addObject(dgReport, FlexPrintJobScaleType.MATCH_WIDTH);
+                    job.send();
+                }
+            }, model);
+        }
+    ]]></mx:Script>
+
+    <mx:Label id="lblDenied" text="Your role does not include reports." visible="false" includeInLayout="false"/>
+    <mx:VBox id="boxMain" width="100%" height="100%">
+        <mx:HBox width="100%" verticalAlign="middle">
+            <mx:Label text="Report"/>
+            <mx:ComboBox id="cbReport" dataProvider="{reportNames}" tabIndex="1"/>
+            <mx:Label text="Status"/>
+            <mx:TextInput id="tiStatus" width="100" tabIndex="2" enter="onRun()"/>
+            <mx:Label text="From"/>
+            <mx:DateField id="dfFrom" formatString="YYYY-MM-DD" tabIndex="3"/>
+            <mx:Label text="To"/>
+            <mx:DateField id="dfTo" formatString="YYYY-MM-DD" tabIndex="4"/>
+        </mx:HBox>
+        <mx:HBox width="100%" verticalAlign="middle">
+            <mx:Label text="State"/>
+            <mx:TextInput id="tiState" width="40" maxChars="2" tabIndex="5" enter="onRun()"/>
+            <mx:Label text="Loss type"/>
+            <mx:ComboBox id="cbLoss" dataProvider="{lossTypes}" tabIndex="6"/>
+            <mx:Label text="Assigned to"/>
+            <mx:TextInput id="tiAssigned" width="110" tabIndex="7" enter="onRun()"/>
+            <mx:Button id="btnRun" label="Run report" tabIndex="8" click="onRun()"/>
+            <mx:Button id="btnCsv" label="Export CSV..." enabled="false" tabIndex="9" click="onCsv()"/>
+            <mx:Button id="btnPrint" label="Print (unverified)..." enabled="false" tabIndex="10" click="onPrint()"/>
+        </mx:HBox>
+        <mx:Label id="lblTitle" text="" fontWeight="bold" fontSize="14"/>
+        <mx:Label id="lblGenerated" text=""/>
+        <mx:DataGrid id="dgReport" width="100%" height="100%" tabIndex="11" horizontalScrollPolicy="auto"/>
+        <mx:Label id="lblEmpty" text="No records found." visible="false" includeInLayout="false"/>
+        <mx:Label id="lblTotals" text="" fontWeight="bold"/>
+    </mx:VBox>
+</mx:VBox>

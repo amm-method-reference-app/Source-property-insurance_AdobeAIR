@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Token usage and time</title>
+<style>body{font-family:Arial,Helvetica,sans-serif;background:#e6e6e6;margin:0;padding:24px;color:#222}
+.wrap{max-width:1000px;margin:0 auto}h1{margin:0 0 4px}h2{margin:0 0 10px;font-size:18px}
+.card{background:#fff;border-radius:6px;padding:18px 22px;margin:16px 0;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #ddd}
+th{background:#f3f3f3}td.n,th.n{text-align:right}.warn{background:#fff4d6;border-left:4px solid #c88a00;padding:10px 14px}
+.bad{color:#a00;font-weight:bold}.muted{color:#666;font-size:13px}code{background:#f0f0f0;padding:1px 4px}
+.bar{background:#6a3d9a;color:#fff;padding:14px 22px;border-radius:6px}.bar h1{margin:0;font-size:24px}.bar .muted{color:#eee}a{color:#1b4f8a}</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="bar"><h1>Token usage and time</h1>
+<div class="muted">Built from <code>docs/usage-record.json</code> and file timestamps by <code>tools/build_pages.js</code></div></div>
+<div class="card warn"><b>Most figures are unavailable.</b> This session could not read total token counts, per-agent counts or phase timings.
+They are shown as unavailable and are not estimated.</div>
+<div class="card"><h2>Tokens</h2>
+<table><tr><th>Measure</th><th class="n">Value</th></tr>
+<tr><td>Total input tokens</td><td class="n"><span class="bad">unavailable</span></td></tr>
+<tr><td>Total output tokens</td><td class="n"><span class="bad">unavailable</span></td></tr>
+<tr><td>Per-subagent tokens (six slice agents)</td><td class="n"><span class="bad">unavailable</span></td></tr>
+<tr><td>Context window in use (one reading)</td><td class="n"><span class="bad">unavailable</span></td></tr></table>
+<p class="muted">No reading of total tokens consumed was available. Context-window size, if recorded, would describe only the CURRENT window, not totals, and says nothing about the six subagents. Source: get_usage tool, context section, read during the build (session 'self'). Plan limits: not applicable (organisation's own inference provider).</p></div>
+<div class="card"><h2>Time</h2>
+<table><tr><th>Measure</th><th class="n">Value</th></tr>
+<tr><td>Wall-clock per phase</td><td class="n"><span class="bad">unavailable</span></td></tr>
+<tr><td>Earliest project file creation time on disk</td><td class="n">2026-12-16T08:36:53.024Z</td></tr>
+<tr><td>Latest project file modification time on disk (before this page was written)</td><td class="n">2026-12-16T12:16:56.732Z</td></tr>
+<tr><td>Files counted for those two timestamps</td><td class="n">129</td></tr></table>
+<p class="muted">File times show when files existed on disk. They are not effort or compute time, and they include idle waiting.
+The session was summarised once and the timestamps were not adjusted.</p></div>
+<div class="card"><h2>Code produced (for scale, from the line counter)</h2>
+<table><tr><th>Measure</th><th class="n">Value</th></tr>
+<tr><td>Application code lines</td><td class="n">7,483</td></tr>
+<tr><td>Test code lines</td><td class="n">4,995</td></tr>
+<tr><td>Markup code lines</td><td class="n">1,025</td></tr></table>
+<p class="muted">No tokens-per-line figure is given, because total tokens are unavailable.</p></div>
+<p><a href="project-summary.html">Back to project summary</a></p>
+</div>
+</body>
+</html>

@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  JobsView: scheduled jobs (last run, run now, run all), run history, in-app scheduler start/stop.
+  Written from memory and not compiler-checked: DataGrid change event, ComboBox selectedItem, Button "click" with a
+  constant argument expression (Const.JOB_RENEWAL is read inside the click binding expression).
+  The scheduler only runs while this application is open; it is one instance held by this view.
+-->
+<mx:VBox xmlns:mx="http://www.adobe.com/2006/mxml" width="100%" height="100%" paddingLeft="6" paddingRight="6" paddingTop="6" paddingBottom="6">
+    <mx:Script><![CDATA[
+        import pi.app.AppModel;
+        import pi.app.UiUtil;
+        import pi.core.AppError;
+        import pi.core.Const;
+        import pi.job.JobRunner;
+        import pi.job.JobScheduler;
+        import pi.security.Permission;
+        import pi.service.AdminService;
+
+        public var model:AppModel;
+
+        [Bindable] private var jobFilter:Array = Fx.withAny(Const.JOB_NAMES);
+
+        private var scheduler:JobScheduler = new JobScheduler();
+
+        public function refresh():void {
+            if (model == null) {
+                return;
+            }
+            var canRead:Boolean = model.can(Permission.JOB_READ);
+            var canRun:Boolean = model.can(Permission.JOB_RUN);
+            lblDenied.visible = !canRead;
+            lblDenied.includeInLayout = !canRead;
+            boxMain.visible = canRead;
+            boxMain.includeInLayout = canRead;
+            GridKit.show(boxRun, canRun);
+            GridKit.show(boxSched, canRun);
+            updateSchedulerLabel();
+            if (canRead) {
+                loadJobs();
+                loadHistory();
+            }
+        }
+
+        private function updateSchedulerLabel():void {
+            lblSched.text = scheduler.running
+                ? "Scheduler is running. It checks every minute and runs due jobs while this application stays open."
+                : "Scheduler is stopped. Jobs run only when you press Run now or Run all.";
+            btnStart.enabled = !scheduler.running;
+            btnStop.enabled = scheduler.running;
+        }
+
+        /** One row per job name with its latest run (JobRunner.lastRun returns null when a job never ran). */
+        private function loadJobs():void {
+            Fx.act("jobs.list", btnReload, function():void {
+                var rows:Array = [];
+                for (var i:int = 0; i < Const.JOB_NAMES.length; i++) {
+                    var jobName:String = String(Const.JOB_NAMES[i]);
+                    var last:Object = JobRunner.lastRun(model.db, jobName);
+                    rows.push({
+                        job: jobName,
+                        started: last == null ? "never run" : UiUtil.str(last, "started_at"),
+                        finished: last == null ? "" : UiUtil.str(last, "finished_at"),
+                        status: last == null ? "" : UiUtil.str(last, "status"),
+                        processed: last == null ? "" : UiUtil.str(last, "processed"),
+                        failed: last == null ? "" : UiUtil.str(last, "failed"),
+                        message: last == null ? "" : UiUtil.str(last, "message")
+                    });
+                }
+                dgJobs.dataProvider = rows;
+            }, model);
+        }
+
+        private function loadHistory():void {
+            Fx.act("jobs.history", btnHistory, function():void {
+                var rows:Array = AdminService.jobRuns(model.ctx, Fx.sel(cbJob), model.searchLimit);
+                dgHistory.dataProvider = rows;
+                GridKit.showEmpty(lblHistEmpty, rows.length);
+            }, model);
+        }
+
+        private function resultText(r:Object):String {
+            return r.jobName + ": " + r.status + ", processed " + r.processed + ", failed " + r.failed
+                + (r.message == null || String(r.message).length == 0 ? "" : " (" + r.message + ")");
+        }
+
+        private function onRun(jobName:String):void {
+            Fx.act("jobs.run", null, function():void {
+                setRunButtons(false);
+                try {
+                    lblResult.text = resultText(JobRunner.run(model.ctx, jobName));
+                } finally {
+                    setRunButtons(true);
+                }
+                loadJobs();
+                loadHistory();
+            }, model);
+        }
+
+        private function onRunAll():void {
+            Fx.act("jobs.runAll", null, function():void {
+                setRunButtons(false);
+                try {
+                    var results:Array = JobRunner.runAll(model.ctx);
+                    var lines:Array = [];
+                    for (var i:int = 0; i < results.length; i++) {
+                        lines.push(resultText(results[i]));
+                    }
+                    lblResult.text = lines.join("\n");
+                } finally {
+                    setRunButtons(true);
+                }
+                loadJobs();
+                loadHistory();
+            }, model);
+        }
+
+        private function setRunButtons(on:Boolean):void {
+            btnRenewal.enabled = on;
+            btnExpiration.enabled = on;
+            btnFraud.enabled = on;
+            btnPayment.enabled = on;
+            btnReserve.enabled = on;
+            btnRunAll.enabled = on;
+        }
+
+        private function onStart():void {
+            Fx.act("jobs.start", btnStart, function():void {
+                scheduler.start(model.db);
+            }, model, updateSchedulerLabel);
+        }
+
+        private function onStop():void {
+            Fx.act("jobs.stop", btnStop, function():void {
+                scheduler.stop();
+            }, model, updateSchedulerLabel);
+        }
+    ]]></mx:Script>
+
+    <mx:Label id="lblDenied" text="Your role does not include job access." visible="false" includeInLayout="false"/>
+    <mx:VBox id="boxMain" width="100%" height="100%">
+        <mx:HBox width="100%" verticalAlign="middle">
+            <mx:Label text="Jobs" fontWeight="bold"/>
+            <mx:Button id="btnReload" label="Reload" tabIndex="1" click="loadJobs()"/>
+        </mx:HBox>
+        <mx:DataGrid id="dgJobs" width="100%" height="150" tabIndex="2">
+            <mx:columns>
+                <mx:DataGridColumn headerText="Job" dataField="job" width="100"/>
+                <mx:DataGridColumn headerText="Last started (UTC)" dataField="started" width="140"/>
+                <mx:DataGridColumn headerText="Last finished (UTC)" dataField="finished" width="140"/>
+                <mx:DataGridColumn headerText="Status" dataField="status" width="80"/>
+                <mx:DataGridColumn headerText="Processed" dataField="processed" width="75"/>
+                <mx:DataGridColumn headerText="Failed" dataField="failed" width="55"/>
+                <mx:DataGridColumn headerText="Message" dataField="message"/>
+            </mx:columns>
+        </mx:DataGrid>
+        <mx:HBox id="boxRun" width="100%" verticalAlign="middle">
+            <mx:Label text="Run now:"/>
+            <mx:Button id="btnRenewal" label="renewal" tabIndex="3" click="onRun(Const.JOB_RENEWAL)"/>
+            <mx:Button id="btnExpiration" label="expiration" tabIndex="4" click="onRun(Const.JOB_EXPIRATION)"/>
+            <mx:Button id="btnFraud" label="fraud" tabIndex="5" click="onRun(Const.JOB_FRAUD)"/>
+            <mx:Button id="btnPayment" label="payment" tabIndex="6" click="onRun(Const.JOB_PAYMENT)"/>
+            <mx:Button id="btnReserve" label="reserve" tabIndex="7" click="onRun(Const.JOB_RESERVE)"/>
+            <mx:Button id="btnRunAll" label="Run all" tabIndex="8" click="onRunAll()"/>
+        </mx:HBox>
+        <mx:Label id="lblResult" text="" fontWeight="bold"/>
+        <mx:HBox id="boxSched" width="100%" verticalAlign="middle">
+            <mx:Button id="btnStart" label="Start scheduler" tabIndex="9" click="onStart()"/>
+            <mx:Button id="btnStop" label="Stop scheduler" tabIndex="10" click="onStop()"/>
+            <mx:Label id="lblSched" text=""/>
+        </mx:HBox>
+        <mx:HBox width="100%" verticalAlign="middle">
+            <mx:Label text="Run history" fontWeight="bold"/>
+            <mx:ComboBox id="cbJob" dataProvider="{jobFilter}" tabIndex="11"/>
+            <mx:Button id="btnHistory" label="Show" tabIndex="12" click="loadHistory()"/>
+        </mx:HBox>
+        <mx:DataGrid id="dgHistory" width="100%" height="100%" tabIndex="13">
+            <mx:columns>
+                <mx:DataGridColumn headerText="Job" dataField="job_name" width="90"/>
+                <mx:DataGridColumn headerText="Started (UTC)" dataField="started_at" width="140"/>
+                <mx:DataGridColumn headerText="Finished (UTC)" dataField="finished_at" width="140"/>
+                <mx:DataGridColumn headerText="Status" dataField="status" width="80"/>
+                <mx:DataGridColumn headerText="Processed" dataField="processed" width="75"/>
+                <mx:DataGridColumn headerText="Failed" dataField="failed" width="55"/>
+                <mx:DataGridColumn headerText="Run by" dataField="run_by" width="90"/>
+                <mx:DataGridColumn headerText="Message" dataField="message"/>
+            </mx:columns>
+        </mx:DataGrid>
+        <mx:Label id="lblHistEmpty" text="No records found." visible="false" includeInLayout="false"/>
+    </mx:VBox>
+</mx:VBox>
